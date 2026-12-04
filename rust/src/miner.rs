@@ -321,7 +321,7 @@ impl Miner {
         }
         if now >= self.t.watch {
             self.t.watch = now + WATCH_INTERVAL;
-            self.watch();
+            self.watch()?;
             if self.current.is_none() {
                 return Ok(());
             }
@@ -530,10 +530,10 @@ impl Miner {
     }
 
     // ------------------------------------------------------------ assistir
-    fn watch(&mut self) {
-        let (Some(client), Some(sess)) = (self.client.as_mut(), self.sess.as_mut()) else { return };
+    fn watch(&mut self) -> Result<(), TwitchError> {
+        let (Some(client), Some(sess)) = (self.client.as_mut(), self.sess.as_mut()) else { return Ok(()) };
         let full = sess.mode == "reserva";
-        match client.watch_tick(&mut sess.watch, full) {
+        match client.watch_tick(&mut sess.watch, full)? {
             Tick::Offline => {
                 let cur = self.current.clone().unwrap_or_default();
                 log::info!(target: self.login.as_str(), "{cur} ficou offline.");
@@ -548,6 +548,7 @@ impl Miner {
             }
             Tick::Erro => {}
         }
+        Ok(())
     }
 
     fn mark_progress(&mut self, key: (String, i64)) {
@@ -822,6 +823,7 @@ mod tests {
         titles: HashMap<String, String>,
         spade: Vec<String>,
         streams_err_once: Option<TwitchError>,
+        watch_err_once: Option<TwitchError>,
         validate_err: Option<TwitchError>,
         validate_calls: u32,
         chat_channel: Option<String>,
@@ -858,16 +860,19 @@ mod tests {
                 })
                 .collect())
         }
-        fn watch_tick(&mut self, sess: &mut WatchSession, full: bool) -> Tick {
+        fn watch_tick(&mut self, sess: &mut WatchSession, full: bool) -> Result<Tick, TwitchError> {
             let mut s = self.0.lock().unwrap();
             s.watch_calls.push((sess.login.clone(), full));
+            if let Some(e) = s.watch_err_once.take() {
+                return Err(e);
+            }
             if !*s.live.get(&sess.login).unwrap_or(&false) {
-                return Tick::Offline;
+                return Ok(Tick::Offline);
             }
             if !s.progress_frozen {
                 *s.progress.entry(sess.login.clone()).or_insert(0) += 1;
             }
-            Tick::Ok
+            Ok(Tick::Ok)
         }
         fn minute_watched(&mut self, info: &StreamInfo) -> bool {
             self.0.lock().unwrap().spade.push(info.login.clone());
@@ -1152,6 +1157,32 @@ mod tests {
         h.run_for(2);
         assert_eq!(h.current(), Some("b"));
         assert!(!h.m.auth_failed);
+    }
+
+    #[test]
+    fn watch_auth_error_reconnects() {
+        let mut h = make(&["b"]);
+        h.run_for(3);
+        assert_eq!(h.current(), Some("b"));
+        let calls = h.st().validate_calls;
+        h.st().watch_err_once = Some(TwitchError::Auth("401".into()));
+        h.run_for(25);
+        assert!(h.st().validate_calls > calls, "401 ao assistir deve reautenticar");
+        h.run_for(25);
+        assert_eq!(h.current(), Some("b"));
+        assert!(!h.m.auth_failed);
+    }
+
+    #[test]
+    fn watch_gql_error_backs_off() {
+        let mut h = make(&["b"]);
+        h.run_for(3);
+        h.st().watch_err_once = Some(TwitchError::Gql("PersistedQueryNotFound (PlaybackAccessToken)".into()));
+        h.run_for(20);
+        let now = *h.clock.lock().unwrap();
+        assert!(h.m.retry_at > now - 10.0, "erro de GQL ao assistir deve esperar 10 s como os outros erros");
+        h.run_for(15);
+        assert_eq!(h.current(), Some("b"));
     }
 
     #[test]

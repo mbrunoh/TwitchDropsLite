@@ -118,7 +118,8 @@ pub struct WatchSession {
 pub trait Api: Send {
     fn token(&self) -> String;
     fn streams(&mut self, logins: &[String]) -> Result<HashMap<String, StreamInfo>, TwitchError>;
-    fn watch_tick(&mut self, s: &mut WatchSession, full: bool) -> Tick;
+    /// Erros da Twitch (GQL/401) sobem como no Python; falha de rede no HLS vira `Tick::Erro`.
+    fn watch_tick(&mut self, s: &mut WatchSession, full: bool) -> Result<Tick, TwitchError>;
     fn minute_watched(&mut self, info: &StreamInfo) -> bool;
     fn current_drop(&mut self, channel_id: &str) -> Result<Option<CurrentDrop>, TwitchError>;
     fn inventory(&mut self) -> Result<Vec<Campaign>, TwitchError>;

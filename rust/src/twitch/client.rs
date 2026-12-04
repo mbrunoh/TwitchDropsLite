@@ -332,22 +332,19 @@ impl Api for TwitchClient {
         Ok(out)
     }
 
-    fn watch_tick(&mut self, sess: &mut WatchSession, full: bool) -> Tick {
+    fn watch_tick(&mut self, sess: &mut WatchSession, full: bool) -> Result<Tick, TwitchError> {
         let login = sess.login.clone();
         for _ in 0..2 {
             if sess.playlist.is_none() || sess.playlist_full != full {
-                sess.playlist = match self.lowest_playlist(&login, full) {
-                    Ok(p) => p,
-                    Err(_) => return Tick::Erro,
-                };
+                sess.playlist = self.lowest_playlist(&login, full)?;
                 sess.playlist_full = full;
                 if sess.playlist.is_none() {
-                    return Tick::Offline;
+                    return Ok(Tick::Offline);
                 }
             }
             let pl = sess.playlist.clone().unwrap_or_default();
             let Ok(mut r) = self.http.get(&pl).header("Connection", "close").header("User-Agent", USER_AGENT).call() else {
-                return Tick::Erro;
+                return Ok(Tick::Erro);
             };
             let url = r.get_uri().to_string();
             let st = r.status().as_u16();
@@ -363,7 +360,7 @@ impl Api for TwitchClient {
                 .map(|l| join_url(&url, l))
                 .collect();
             if segments.is_empty() {
-                return Tick::Erro;
+                return Ok(Tick::Erro);
             }
             let mut ok = true;
             if !full {
@@ -390,9 +387,9 @@ impl Api for TwitchClient {
                 let extra = sess.seen.len().saturating_sub(60);
                 sess.seen.drain(..extra);
             }
-            return if ok { Tick::Ok } else { Tick::Erro };
+            return Ok(if ok { Tick::Ok } else { Tick::Erro });
         }
-        Tick::Offline
+        Ok(Tick::Offline)
     }
 
     fn minute_watched(&mut self, info: &StreamInfo) -> bool {

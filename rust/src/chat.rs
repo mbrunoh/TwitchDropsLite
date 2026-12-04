@@ -73,8 +73,20 @@ pub struct ChatPresence {
 
 type Ws = tungstenite::WebSocket<MaybeTlsStream<std::net::TcpStream>>;
 
+/// Conecta com limite de tempo na conexão e no handshake (TLS + WebSocket).
+fn connect(url: &str, timeout: Duration) -> Result<Ws, String> {
+    use std::net::ToSocketAddrs;
+    let host = url.split("://").nth(1).unwrap_or(url);
+    let addr = host.to_socket_addrs().map_err(|e| e.to_string())?.next().ok_or("endereço do chat não encontrado")?;
+    let tcp = std::net::TcpStream::connect_timeout(&addr, timeout).map_err(|e| e.to_string())?;
+    tcp.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+    tcp.set_write_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+    let (ws, _) = tungstenite::client_tls_with_config(url, tcp, None, None).map_err(|e| e.to_string())?;
+    Ok(ws)
+}
+
 fn session(inner: &Inner, login: &str, token: &Mutex<String>) -> Result<(), String> {
-    let (mut ws, _) = tungstenite::connect(IRC_URL).map_err(|e| e.to_string())?;
+    let mut ws = connect(IRC_URL, Duration::from_secs(15))?;
     let tcp = match ws.get_mut() {
         MaybeTlsStream::Plain(s) => s,
         MaybeTlsStream::Rustls(s) => s.get_mut(),
@@ -232,6 +244,21 @@ mod tests {
         assert_eq!(join_plan(None, Some("a")), (vec!["PART #a".to_string()], None));
         assert_eq!(join_plan(Some("a"), Some("a")), (vec![], Some("a".to_string())));
         assert_eq!(join_plan(Some("a"), None), (vec!["JOIN #a".to_string()], Some("a".to_string())));
+    }
+
+    #[test]
+    fn connect_gives_up_when_server_is_silent() {
+        let srv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = srv.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let _conns: Vec<_> = srv.incoming().take(1).collect(); // aceita e nunca responde
+            std::thread::sleep(std::time::Duration::from_secs(30));
+        });
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(connect(&format!("wss://127.0.0.1:{port}"), std::time::Duration::from_secs(1)).is_err());
+        });
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(5)), Ok(true), "handshake sem resposta não pode travar a thread do chat");
     }
 
     /// Rede real (login anônimo justinfan): `cargo test -- --ignored live_chat --nocapture`.

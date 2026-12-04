@@ -219,6 +219,8 @@ fn now() -> f64 {
 pub struct Config {
     path: PathBuf,
     data: Mutex<Value>,
+    /// O arquivo existe mas não deu para ler nem guardar à parte: nunca sobrescrever.
+    read_only: bool,
 }
 
 impl Config {
@@ -230,8 +232,14 @@ impl Config {
             "gql_hashes": {},
             "boosts": {},
         });
-        if let Ok(raw) = std::fs::read_to_string(&path) {
-            match serde_json::from_str::<Value>(&raw) {
+        let mut read_only = false;
+        match std::fs::read(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                log::error!(target: "app", "Não consegui ler {}: {e}. As mudanças não serão salvas até reiniciar.", path.display());
+                read_only = true;
+            }
+            Ok(raw) => match serde_json::from_slice::<Value>(&raw) {
                 Ok(Value::Object(loaded)) => {
                     let obj = data.as_object_mut().expect("objeto");
                     for (k, v) in loaded {
@@ -249,14 +257,14 @@ impl Config {
                     }
                 }
                 _ => {
-                    // arquivo corrompido: guarda uma cópia e começa do zero
+                    // arquivo corrompido (ou não UTF-8): guarda uma cópia e começa do zero
                     let mut bad = path.clone().into_os_string();
                     bad.push(".corrompido");
-                    let _ = std::fs::rename(&path, bad);
+                    read_only = std::fs::rename(&path, bad).is_err();
                 }
-            }
+            },
         }
-        Config { path, data: Mutex::new(data) }
+        Config { path, data: Mutex::new(data), read_only }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Value> {
@@ -264,6 +272,9 @@ impl Config {
     }
 
     fn save(&self, data: &Value) {
+        if self.read_only {
+            return;
+        }
         let mut tmp = self.path.clone().into_os_string();
         tmp.push(".tmp");
         let text = serde_json::to_string_pretty(data).unwrap_or_default();
@@ -478,6 +489,29 @@ mod tests {
         let c = Config::open(p);
         assert_eq!(c.settings().watch_mode, "leve");
         assert!(d.path().join("c.json.corrompido").exists());
+    }
+
+    #[test]
+    fn non_utf8_file_is_moved_aside() {
+        let (d, p) = tmp_cfg();
+        std::fs::write(&p, b"{\"channels\":[\"canal\xe7\"],\"accounts\":[{\"user_id\":\"1\"}]}").unwrap();
+        let c = Config::open(p);
+        assert!(d.path().join("c.json.corrompido").exists(), "arquivo ANSI deve ser guardado, não sobrescrito");
+        c.set_channels(&["novo".to_string()]);
+        assert!(std::fs::read(d.path().join("c.json.corrompido")).unwrap().contains(&0xe7));
+    }
+
+    #[test]
+    fn unreadable_file_is_never_overwritten() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (_d, p) = tmp_cfg();
+        let original = r#"{"channels":["a"],"accounts":[{"user_id":"1","login":"x"}]}"#;
+        std::fs::write(&p, original).unwrap();
+        let lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(&p).unwrap();
+        let c = Config::open(p.clone());
+        drop(lock);
+        c.set_channels(&["b".to_string()]);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), original);
     }
 
     #[test]

@@ -292,13 +292,14 @@ pub fn run(app: Arc<App>, rx: Receiver<UiMsg>, start_hidden: bool) {
     let no_accounts = app.cfg.accounts().is_empty();
     let ui = Ui::new(app, rx);
     ui.events();
-    if no_accounts {
-        let me = ui.clone();
-        ui.wnd.on().wm_show_window(move |_| {
+    let me = ui.clone();
+    ui.wnd.on().wm_show_window(move |p| {
+        // sem contas, abre direto na aba Contas (conferido a cada vez, não só ao iniciar)
+        if p.being_shown && me.app.cfg.accounts().is_empty() {
             me.select_tab(2);
-            Ok(())
-        });
-    }
+        }
+        Ok(())
+    });
     let show = if start_hidden && !no_accounts { co::SW::HIDE } else { co::SW::SHOW };
     if let Err(e) = ui.wnd.run_main(Some(show)) {
         ::log::error!(target: "app", "Erro na interface: {e}");
