@@ -45,7 +45,7 @@ echo Instalando dependencias...
 if errorlevel 1 (
     echo.
     echo [AVISO] Nao consegui instalar o pywebview. O app funciona mesmo assim,
-    echo         mas o login sera so pela "Opcao 2" (colar o endereco do navegador).
+    echo         mas o login sera so pela "Opcao 2", colando o endereco do navegador.
     set "WEBVIEW="
 ) else (
     set "WEBVIEW=--collect-all webview"
