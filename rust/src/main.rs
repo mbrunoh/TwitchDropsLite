@@ -1,9 +1,11 @@
+#![windows_subsystem = "windows"]
 #![allow(dead_code, unused_imports)] // ponytail: removido quando a GUI (Task 8+) usar tudo
 
 mod app;
 mod autostart;
 mod chat;
 mod config;
+mod gui;
 mod login;
 mod logbuf;
 mod miner;
@@ -34,12 +36,7 @@ fn main() {
     let cfg = Arc::new(config::Config::open(dir.join("config.json")));
     let app = App::new(cfg, Arc::new(miner::LiveBackend), tx);
     app.start();
-    // ponytail: sem janela até a Task 8; roda até receber Quit.
-    while let Ok(m) = rx.recv() {
-        if matches!(m, UiMsg::Quit) {
-            break;
-        }
-    }
-    app.quit();
+    let start_hidden = args.iter().any(|a| a == "--minimized");
+    gui::run(app, rx, start_hidden); // Sair chama app.quit()
     std::process::exit(0);
 }

@@ -6,6 +6,7 @@ edition = "2021"
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
 base64 = "0.23"
+winsafe = { version = "0.0.29", features = ["gui", "shell"] }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 log = "0.4"
 ureq = { version = "3", default-features = false, features = ["rustls", "cookies", "json", "gzip"] }
