@@ -55,22 +55,9 @@ impl Backend for LiveBackend {
     fn client(&self, token: &str, device_id: &str, user_id: &str, hashes: &HashMap<String, String>) -> Box<dyn Api> {
         Box::new(twitch::TwitchClient::new(token, device_id, user_id, hashes))
     }
-    fn chat(&self, _login: &str, _token: Arc<Mutex<String>>) -> Box<dyn ChatLink> {
-        Box::new(NullChat)
+    fn chat(&self, login: &str, token: Arc<Mutex<String>>) -> Box<dyn ChatLink> {
+        Box::new(crate::chat::ChatPresence::start(login, token))
     }
-}
-
-struct NullChat;
-
-impl ChatLink for NullChat {
-    fn set_channel(&self, _ch: Option<&str>) {}
-    fn joined(&self) -> Option<String> {
-        None
-    }
-    fn auth_failed(&self) -> bool {
-        false
-    }
-    fn stop(&self) {}
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
