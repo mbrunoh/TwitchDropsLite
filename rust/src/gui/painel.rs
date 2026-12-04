@@ -1,4 +1,4 @@
-//! Aba Painel: lembrete, 4 totais e uma linha por conta.
+//! Aba Painel: lembrete, 3 totais e uma linha por conta.
 
 use super::model::{painel_row, painel_stats, PAINEL_COLS};
 use super::{set_text, sync_list};
@@ -8,14 +8,14 @@ use std::sync::Arc;
 use winsafe::{co, gui, prelude::*};
 
 const TIP: &str = "Para as Live Coins contarem:  personagem online no jogo  ·  Twitch vinculada à conta do RubinOT  ·  \"!rubinot\" no título da live";
-const STAT_TITLES: [&str; 4] = ["ASSISTINDO", "TEMPO ASSISTIDO", "LIVE COINS (EST.)", "BAÚS DE PONTOS"];
+const STAT_TITLES: [&str; 3] = ["ASSISTINDO", "TEMPO ASSISTIDO", "LIVE COINS (EST.)"];
 
 #[derive(Clone)]
 pub struct Painel {
     pub page: gui::TabPage,
     tip: gui::Label,
     tip_close: gui::Button,
-    stats: [gui::Label; 4],
+    stats: [gui::Label; 3],
     list: gui::ListView,
     skip: gui::Button,
 }
@@ -28,14 +28,14 @@ impl Painel {
         let stat = |i: i32| {
             gui::Label::new(&page, gui::LabelOpts {
                 text: "",
-                position: gui::dpi(10 + i * 225, 42),
-                size: gui::dpi(215, 52),
+                position: gui::dpi(10 + i * 300, 42),
+                size: gui::dpi(290, 52),
                 control_style: co::SS::LEFT,
                 window_ex_style: co::WS_EX::CLIENTEDGE,
                 ..Default::default()
             })
         };
-        let stats = [stat(0), stat(1), stat(2), stat(3)];
+        let stats = [stat(0), stat(1), stat(2)];
         let list = gui::ListView::new(&page, gui::ListViewOpts {
             position: gui::dpi(10, 104),
             size: gui::dpi(900, 360),

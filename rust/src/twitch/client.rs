@@ -405,7 +405,7 @@ impl Api for TwitchClient {
             .is_ok_and(|r| matches!(r.status().as_u16(), 200 | 204))
     }
 
-    fn points_context(&mut self, login: &str) -> Result<PointsCtx, TwitchError> {
+    fn points_claim(&mut self, login: &str) -> Result<Option<String>, TwitchError> {
         let resp = self.op("ChannelPointsContext", json!({"channelLogin": login}))?;
         Ok(parse_points(&resp))
     }

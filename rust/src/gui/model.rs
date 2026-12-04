@@ -102,7 +102,7 @@ pub fn sidebar(snaps: &[Snapshot], paused: bool) -> (Dot, String, String) {
 }
 
 /// Os 4 totais do Painel: (valor, detalhe) de ASSISTINDO, TEMPO ASSISTIDO, LIVE COINS (EST.), BAÚS DE PONTOS.
-pub fn painel_stats(snaps: &[Snapshot], paused: bool) -> [(String, String); 4] {
+pub fn painel_stats(snaps: &[Snapshot], paused: bool) -> [(String, String); 3] {
     let watching: Vec<&Snapshot> = snaps.iter().filter(|s| s.channel.is_some() && !s.paused).collect();
     let watch = match watching.first() {
         Some(w) => {
@@ -114,14 +114,7 @@ pub fn painel_stats(snaps: &[Snapshot], paused: bool) -> [(String, String); 4] {
     let total: u64 = snaps.iter().map(|s| s.total_sec).sum();
     let time = (if snaps.is_empty() { "—".into() } else { fmt_dur(total) }, "desde que o app abriu".into());
     let coins: u64 = snaps.iter().map(|s| live_coins(s.total_sec)).sum();
-    let bonus: u32 = snaps.iter().map(|s| s.bonus_claimed).sum();
-    let pts = snaps.iter().find_map(|s| s.points);
-    [
-        watch,
-        time,
-        (thousands(coins as i64), "10 a cada 5 min".into()),
-        (bonus.to_string(), pts.map(|p| format!("saldo: {} pts", thousands(p))).unwrap_or("automático".into())),
-    ]
+    [watch, time, (thousands(coins as i64), "10 a cada 5 min".into())]
 }
 
 pub const PAINEL_COLS: &[(&str, i32)] = &[
@@ -308,13 +301,11 @@ mod tests {
     fn painel_stats_values() {
         let mut a = snap("a", Some("b"));
         a.total_sec = 900;
-        a.bonus_claimed = 2;
-        a.points = Some(12345);
         let st = painel_stats(&[a], false);
+        assert_eq!(st.len(), 3);
         assert_eq!(st[0], ("B".to_string(), "Tibia".to_string()));
         assert_eq!(st[1].0, "15 min");
         assert_eq!(st[2].0, "30");
-        assert_eq!(st[3], ("2".to_string(), "saldo: 12.345 pts".to_string()));
         assert_eq!(painel_stats(&[], false)[0], ("—".to_string(), "nenhum canal elegível".to_string()));
     }
 

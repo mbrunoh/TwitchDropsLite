@@ -51,12 +51,6 @@ pub struct StreamInfo {
     pub title: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct PointsCtx {
-    pub balance: Option<i64>,
-    pub claim_id: Option<String>,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct TokenInfo {
     pub login: String,
@@ -91,7 +85,8 @@ pub trait Api: Send {
     /// Erros da Twitch (GQL/401) sobem como no Python; falha de rede no HLS vira `Tick::Erro`.
     fn watch_tick(&mut self, s: &mut WatchSession, full: bool) -> Result<Tick, TwitchError>;
     fn minute_watched(&mut self, info: &StreamInfo) -> bool;
-    fn points_context(&mut self, login: &str) -> Result<PointsCtx, TwitchError>;
+    /// id do baú de pontos disponível no canal, se houver.
+    fn points_claim(&mut self, login: &str) -> Result<Option<String>, TwitchError>;
     fn claim_points(&mut self, channel_id: &str, claim_id: &str) -> Result<bool, TwitchError>;
     fn team_members(&mut self, team: &str) -> Result<Vec<String>, TwitchError>;
 }
@@ -253,12 +248,9 @@ pub fn check_gql(data: &Value) -> Result<GqlCheck, TwitchError> {
     Ok(if retry { GqlCheck::Retry } else { GqlCheck::Ok })
 }
 
-pub fn parse_points(resp: &Value) -> PointsCtx {
+pub fn parse_points(resp: &Value) -> Option<String> {
     let cp = resp.get("data").and_then(|d| find_key(d, "communityPoints"));
-    PointsCtx {
-        balance: obj(cp, "balance").and_then(Value::as_i64),
-        claim_id: nonempty(sval(obj(obj(cp, "availableClaim"), "id"))),
-    }
+    nonempty(sval(obj(obj(cp, "availableClaim"), "id")))
 }
 
 /// Data/hora UTC no formato do datetime.isoformat() do Python.
@@ -371,8 +363,8 @@ https://x/audio_only.m3u8
     #[test]
     fn points_find_key() {
         let resp = json!({"data": {"community": {"channel": {"self": {"communityPoints": {"balance": 1234, "availableClaim": {"id": "bau"}}}}}}});
-        assert_eq!(parse_points(&resp), PointsCtx { balance: Some(1234), claim_id: Some("bau".into()) });
-        assert_eq!(parse_points(&json!({"data": {}})), PointsCtx::default());
+        assert_eq!(parse_points(&resp), Some("bau".into()));
+        assert_eq!(parse_points(&json!({"data": {}})), None);
     }
 
     #[test]

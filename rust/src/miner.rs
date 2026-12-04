@@ -71,8 +71,6 @@ pub struct Snapshot {
     pub channel: Option<String>,
     pub channel_info: StreamInfo,
     pub mode: String,
-    pub points: Option<i64>,
-    pub bonus_claimed: u32,
     pub watched_sec: u64,
     pub total_sec: u64,
     pub paused: bool,
@@ -114,8 +112,6 @@ pub struct Miner {
     pub(crate) skipped: HashMap<String, f64>,
     pub(crate) current: Option<String>,
     pub(crate) sess: Option<Sess>,
-    pub(crate) bonus_claimed: u32,
-    points_balance: Option<i64>,
     total_watched: f64,
     state: String,
     state_text: String,
@@ -142,8 +138,6 @@ impl Miner {
             skipped: HashMap::new(),
             current: None,
             sess: None,
-            bonus_claimed: 0,
-            points_balance: None,
             total_watched: 0.0,
             state: "iniciando".into(),
             state_text: "Iniciando…".into(),
@@ -162,8 +156,6 @@ impl Miner {
             channel: self.current.clone(),
             channel_info: self.current.as_ref().and_then(|c| self.channels.get(c)).cloned().unwrap_or_default(),
             mode: s.map(|s| s.mode.clone()).unwrap_or_default(),
-            points: self.points_balance,
-            bonus_claimed: self.bonus_claimed,
             watched_sec: s.map(|s| s.watched as u64).unwrap_or(0),
             total_sec: self.total_watched as u64,
             paused: self.paused.load(Ordering::Relaxed),
@@ -411,7 +403,6 @@ impl Miner {
             channel_id: self.channels.get(&target).and_then(|i| i.id.clone()).filter(|i| !i.is_empty()),
             watch: WatchSession { login: target.clone(), ..Default::default() },
         });
-        self.points_balance = None;
         let prio = order.iter().position(|c| *c == target).map(|i| i + 1).unwrap_or(0);
         let why = match self.rank(&target, &boosts, st.title_boost) {
             0 => ", boost manual",
@@ -516,19 +507,15 @@ impl Miner {
     // ------------------------------------------------------------ pontos
     fn check_points(&mut self) -> Result<(), TwitchError> {
         let (Some(client), Some(cur)) = (self.client.as_mut(), self.current.clone()) else { return Ok(()) };
-        let ctx = match client.points_context(&cur) {
+        let claim = match client.points_claim(&cur) {
             Ok(c) => c,
             Err(TwitchError::Gql(_)) => return Ok(()),
             Err(e) => return Err(e),
         };
-        self.points_balance = ctx.balance;
         let cid = self.sess.as_ref().and_then(|s| s.channel_id.clone());
-        if let (Some(claim_id), Some(cid)) = (ctx.claim_id, cid) {
+        if let (Some(claim_id), Some(cid)) = (claim, cid) {
             match client.claim_points(&cid, &claim_id) {
-                Ok(true) => {
-                    self.bonus_claimed += 1;
-                    log::info!(target: self.login.as_str(), "Baú de pontos resgatado em {cur}.");
-                }
+                Ok(true) => log::info!(target: self.login.as_str(), "Baú de pontos resgatado em {cur}."),
                 Ok(false) => {}
                 Err(TwitchError::Gql(m)) => log::warn!(target: self.login.as_str(), "Erro ao resgatar baú de pontos: {m}"),
                 Err(e) => return Err(e),
@@ -690,8 +677,8 @@ mod tests {
             self.0.lock().unwrap().spade.push(info.login.clone());
             true
         }
-        fn points_context(&mut self, _login: &str) -> Result<PointsCtx, TwitchError> {
-            Ok(PointsCtx { balance: Some(100), claim_id: Some("bau1".into()) })
+        fn points_claim(&mut self, _login: &str) -> Result<Option<String>, TwitchError> {
+            Ok(Some("bau1".into()))
         }
         fn claim_points(&mut self, cid: &str, claim_id: &str) -> Result<bool, TwitchError> {
             self.0.lock().unwrap().points_claims.push((cid.into(), claim_id.into()));
