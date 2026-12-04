@@ -142,6 +142,19 @@ pub fn init(path: PathBuf) {
     }
 }
 
+/// Anota no log qualquer erro interno (panic) antes de o programa fechar — no release o
+/// panic aborta o processo inteiro sem aviso. Escreve direto no arquivo, sem o Mutex do logger,
+/// para não travar se o panic acontecer com ele preso.
+pub fn log_panics(path: PathBuf) {
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current().name().unwrap_or("?").to_string();
+        let line = format_line(&local_now(), "app", &format!("ERRO INTERNO na thread {thread}: {info}"));
+        if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {
+            let _ = writeln!(f, "{line}");
+        }
+    }));
+}
+
 /// Linhas mais novas que `seq` (para a aba Log) e o novo seq.
 pub fn recent_since(seq: u64) -> (u64, Vec<String>) {
     LOGGER.get().and_then(|l| l.sink.lock().ok().map(|s| s.since(seq))).unwrap_or((seq, Vec::new()))
@@ -195,5 +208,17 @@ mod tests {
         assert!(d.path().join("app.log.3").exists());
         assert!(!d.path().join("app.log.4").exists());
         assert!(std::fs::metadata(d.path().join("app.log")).unwrap().len() <= 100);
+    }
+
+    #[test]
+    fn internal_errors_reach_the_log_file() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("app.log");
+        let prev = std::panic::take_hook();
+        log_panics(p.clone());
+        let _ = std::panic::catch_unwind(|| panic!("teste de falha"));
+        std::panic::set_hook(prev);
+        let txt = std::fs::read_to_string(&p).unwrap();
+        assert!(txt.contains("[app] ERRO INTERNO") && txt.contains("teste de falha"), "{txt}");
     }
 }

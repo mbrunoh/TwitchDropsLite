@@ -32,6 +32,7 @@ fn main() {
     };
     let dir = config::data_dir();
     logbuf::init(dir.join("app.log"));
+    logbuf::log_panics(dir.join("app.log"));
     let cfg = Arc::new(config::Config::open(dir.join("config.json")));
     let app = App::new(cfg, Arc::new(miner::LiveBackend), tx);
     app.start();
