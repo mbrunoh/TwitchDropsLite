@@ -254,15 +254,15 @@ impl TwitchClient {
         self.gql(&p)
     }
 
-    fn lowest_playlist(&mut self, login: &str, video_only: bool) -> Option<String> {
-        let resp = self
-            .op("PlaybackAccessToken", json!({"isLive": true, "isVod": false, "login": login,
-                "platform": "web", "playerType": "site", "vodID": ""}))
-            .ok()?;
+    /// Erro de rede/GQL vira Err (o Python propagava a exceção; não é "offline").
+    fn lowest_playlist(&mut self, login: &str, video_only: bool) -> Result<Option<String>, TwitchError> {
+        let resp = self.op("PlaybackAccessToken", json!({"isLive": true, "isVod": false, "login": login,
+                "platform": "web", "playerType": "site", "vodID": ""}))?;
         let tok = obj(obj(Some(&resp), "data"), "streamPlaybackAccessToken");
-        let value = nonempty(sval(obj(tok, "value")))?;
+        let Some(value) = nonempty(sval(obj(tok, "value"))) else { return Ok(None) };
         let sig = sval(obj(tok, "signature"));
         let p = rand_range(100_000, 9_999_999).to_string();
+        let net = |e: ureq::Error| TwitchError::Net(e.to_string());
         let mut r = self
             .http
             .get(format!("https://usher.ttvnw.net/api/channel/hls/{login}.m3u8"))
@@ -273,13 +273,13 @@ impl TwitchClient {
             .query("player_backend", "mediaplayer")
             .header("User-Agent", USER_AGENT)
             .call()
-            .ok()?;
+            .map_err(net)?;
         let url = r.get_uri().to_string();
-        let text = r.body_mut().read_to_string().ok()?;
+        let text = r.body_mut().read_to_string().map_err(net)?;
         if r.status().as_u16() != 200 || !text.contains("#EXTM3U") {
-            return None;
+            return Ok(None);
         }
-        pick_lowest_variant(&text, &url, video_only)
+        Ok(pick_lowest_variant(&text, &url, video_only))
     }
 
     fn spade_url(&self) -> String {
@@ -336,7 +336,10 @@ impl Api for TwitchClient {
         let login = sess.login.clone();
         for _ in 0..2 {
             if sess.playlist.is_none() || sess.playlist_full != full {
-                sess.playlist = self.lowest_playlist(&login, full);
+                sess.playlist = match self.lowest_playlist(&login, full) {
+                    Ok(p) => p,
+                    Err(_) => return Tick::Erro,
+                };
                 sess.playlist_full = full;
                 if sess.playlist.is_none() {
                     return Tick::Offline;

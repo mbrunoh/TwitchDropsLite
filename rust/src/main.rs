@@ -2,6 +2,7 @@
 
 mod config;
 mod logbuf;
+mod miner;
 mod twitch;
 
 fn main() {}
