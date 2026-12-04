@@ -3,6 +3,9 @@
 use serde_json::Value;
 use std::collections::HashMap;
 
+mod client;
+pub use client::*;
+
 pub const CLIENT_ID: &str = "kd1unb4b3q4t58fwlpcbzcbnm76a8fp";
 pub const CLIENT_URL: &str = "https://www.twitch.tv";
 pub const USER_AGENT: &str = "Dalvik/2.1.0 (Linux; U; Android 16; SM-S911B Build/TP1A.220624.014) tv.twitch.android.app/31.8.0/3108006";
@@ -520,6 +523,44 @@ https://x/audio_only.m3u8
     fn iso_time_format() {
         let st = crate::logbuf::Stamp { year: 2026, month: 12, day: 4, hour: 9, minute: 5, second: 7, millis: 12, day_of_week: 0 };
         assert_eq!(iso_utc(&st), "2026-12-04T09:05:07.012000+00:00");
+    }
+
+    #[test]
+    fn hash_override_only_valid() {
+        let good = "f".repeat(64);
+        let mut ov = HashMap::new();
+        ov.insert("Inventory".to_string(), good.clone());
+        ov.insert("ClaimDrop".to_string(), "curto".to_string());
+        ov.insert("Inexistente".to_string(), "e".repeat(64));
+        let c = TwitchClient::new("tok", "dev", "42", &ov);
+        let inv = c.op_payload("Inventory", json!({"a": 1}));
+        assert_eq!(inv["operationName"], "Inventory");
+        assert_eq!(inv["extensions"]["persistedQuery"]["sha256Hash"], json!(good));
+        assert_eq!(inv["extensions"]["persistedQuery"]["version"], 1);
+        assert_eq!(inv["variables"]["a"], 1);
+        let cd = c.op_payload("ClaimDrop", json!({}));
+        assert_eq!(cd["extensions"]["persistedQuery"]["sha256Hash"], "a455deea71bdc9015b78eb49f4acfbce8baa7ccbedd28e549bb025bd0f751930");
+    }
+
+    #[test]
+    fn spade_url_from_html() {
+        assert_eq!(find_spade(r#"x,"spade_url":"https://video-edge-1.abc/v1/track","y""#).as_deref(), Some("https://video-edge-1.abc/v1/track"));
+        assert_eq!(find_spade(r#"{"SpadeUrl": "https://spade.example.tv/track"}"#).as_deref(), Some("https://spade.example.tv/track"));
+        assert_eq!(find_spade("nada aqui"), None);
+        let html = r#"<script src="https://static.twitchcdn.net/config/settings.0123456789abcdef0123456789abcdef.js" crossorigin>"#;
+        assert_eq!(find_settings_js(html).as_deref(), Some("https://static.twitchcdn.net/config/settings.0123456789abcdef0123456789abcdef.js"));
+        assert_eq!(find_settings_js("<script src=\"https://x/app.js\">"), None);
+    }
+
+    #[test]
+    fn unique_id_cookie() {
+        let hdrs = ["foo=1; Path=/", "unique_id=AbC123; Domain=.twitch.tv; Path=/"];
+        assert_eq!(cookie_value(hdrs.iter().copied(), "unique_id").as_deref(), Some("AbC123"));
+        assert_eq!(cookie_value(["x=1"].iter().copied(), "unique_id"), None);
+        let h = rand_hex(32);
+        assert_eq!(h.len(), 32);
+        assert!(h.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(h, rand_hex(32));
     }
 
     #[test]
