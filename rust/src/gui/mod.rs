@@ -1,6 +1,10 @@
 //! Janela principal (WinSafe, controles nativos) e ícone da bandeja.
 //! A janela é escondida ao fechar (o WinSafe exige criar as janelas antes do loop).
 
+mod canais;
+mod config;
+mod contas;
+mod log;
 pub mod model;
 mod painel;
 mod tray;
@@ -47,6 +51,16 @@ pub(crate) fn sync_list<T: Default + 'static>(lv: &gui::ListView<T>, rows: &[Vec
     }
 }
 
+/// Página de aba com o fundo cinza dos diálogos (igual ao dos labels e checkboxes).
+pub(crate) fn page(parent: &gui::WindowMain) -> gui::TabPage {
+    gui::TabPage::new(parent, gui::TabPageOpts { class_bg_brush: gui::Brush::Color(co::COLOR::BTNFACE), ..Default::default() })
+}
+
+/// Mensagem curta na barra de status (via canal da UI, de qualquer aba).
+pub(crate) fn toast(app: &App, text: &str, tone: Tone) {
+    app.send(UiMsg::Toast(text.to_string(), tone));
+}
+
 struct State {
     rx: Receiver<UiMsg>,
     ticks: u32,
@@ -61,6 +75,10 @@ struct Ui {
     wnd: gui::WindowMain,
     tab: gui::Tab,
     painel: painel::Painel,
+    canais: canais::Canais,
+    contas: contas::Contas,
+    ajustes: config::Ajustes,
+    log: log::Log,
     status: gui::Label,
     pause: gui::Button,
     app: Arc<App>,
@@ -76,23 +94,26 @@ impl Ui {
             ..Default::default()
         });
         let painel = painel::Painel::new(&wnd);
-        let empty = |_: &str| gui::TabPage::new(&wnd, gui::TabPageOpts::default());
+        let canais = canais::Canais::new(&wnd);
+        let contas = contas::Contas::new(&wnd);
+        let ajustes = config::Ajustes::new(&wnd, &app.cfg.settings());
+        let log = log::Log::new(&wnd);
         let tab = gui::Tab::new(&wnd, gui::TabOpts {
             position: gui::dpi(8, 8),
             size: gui::dpi(924, 540),
             pages: &[
                 ("Painel", painel.page.clone()),
-                ("Canais", empty("Canais")),
-                ("Contas", empty("Contas")),
-                ("Configurações", empty("Configurações")),
-                ("Log", empty("Log")),
+                ("Canais", canais.page.clone()),
+                ("Contas", contas.page.clone()),
+                ("Configurações", ajustes.page.clone()),
+                ("Log", log.page.clone()),
             ],
             ..Default::default()
         });
         let status = gui::Label::new(&wnd, gui::LabelOpts { text: "Iniciando…", position: gui::dpi(14, 562), size: gui::dpi(782, 20), ..Default::default() });
         let pause = gui::Button::new(&wnd, gui::ButtonOpts { text: "❚❚  Pausar", position: gui::dpi(812, 556), width: gui::dpi_x(118), height: gui::dpi_y(28), ..Default::default() });
         let st = Rc::new(RefCell::new(State { rx, ticks: 0, tray: (String::new(), false), quitting: false, toast_until: None, icons: Vec::new() }));
-        Ui { wnd, tab, painel, status, pause, app, st }
+        Ui { wnd, tab, painel, canais, contas, ajustes, log, status, pause, app, st }
     }
 
     fn hwnd(&self) -> &w::HWND {
@@ -161,7 +182,16 @@ impl Ui {
             set_text(self.status.hwnd(), &format!("{state} — {sub}"));
         }
         set_text(self.pause.hwnd(), if paused { "▶  Retomar" } else { "❚❚  Pausar" });
-        self.painel.refresh(&self.app, &snaps);
+        // só a aba visível é atualizada
+        if self.painel.page.hwnd().IsWindowVisible() {
+            self.painel.refresh(&self.app, &snaps);
+        } else if self.canais.page.hwnd().IsWindowVisible() {
+            self.canais.refresh(&self.app, &snaps);
+        } else if self.contas.page.hwnd().IsWindowVisible() {
+            self.contas.refresh(&self.app, &snaps);
+        } else if self.log.page.hwnd().IsWindowVisible() {
+            self.log.refresh();
+        }
     }
 
     fn tick(&self) {
@@ -171,7 +201,11 @@ impl Ui {
                 Ok(UiMsg::Show) => self.show(None),
                 Ok(UiMsg::Quit) => return self.quit(),
                 Ok(UiMsg::Toast(t, tone)) => self.toast(&t, tone),
-                Ok(UiMsg::LoginResult(ok, text)) => self.toast(&text, if ok { Tone::Green } else { Tone::Red }),
+                Ok(UiMsg::LoginResult(true, text)) => {
+                    self.show(Some(0));
+                    self.toast(&text, Tone::Green);
+                }
+                Ok(UiMsg::LoginResult(false, text)) => self.toast(&text, Tone::Red),
                 Err(_) => break,
             }
         }
@@ -247,6 +281,10 @@ impl Ui {
             Ok(())
         });
         self.painel.events(&self.app);
+        self.canais.events(&self.app);
+        self.contas.events(&self.app);
+        self.ajustes.events(&self.app);
+        self.log.events();
     }
 }
 
@@ -264,6 +302,6 @@ pub fn run(app: Arc<App>, rx: Receiver<UiMsg>, start_hidden: bool) {
     }
     let show = if start_hidden && !no_accounts { co::SW::HIDE } else { co::SW::SHOW };
     if let Err(e) = ui.wnd.run_main(Some(show)) {
-        log::error!(target: "app", "Erro na interface: {e}");
+        ::log::error!(target: "app", "Erro na interface: {e}");
     }
 }

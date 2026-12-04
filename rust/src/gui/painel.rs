@@ -5,7 +5,7 @@ use super::{set_text, sync_list};
 use crate::app::App;
 use crate::miner::Snapshot;
 use std::sync::Arc;
-use winsafe::{self as w, co, gui, prelude::*};
+use winsafe::{co, gui, prelude::*};
 
 const TIP: &str = "Para as Live Coins contarem:  personagem online no jogo  ·  Twitch vinculada à conta do RubinOT  ·  \"!rubinot\" no título da live";
 const STAT_TITLES: [&str; 4] = ["ASSISTINDO", "TEMPO ASSISTIDO", "LIVE COINS (EST.)", "BAÚS DE PONTOS"];
@@ -22,7 +22,7 @@ pub struct Painel {
 
 impl Painel {
     pub fn new(parent: &gui::WindowMain) -> Painel {
-        let page = gui::TabPage::new(parent, gui::TabPageOpts::default());
+        let page = super::page(parent);
         let tip = gui::Label::new(&page, gui::LabelOpts { text: TIP, position: gui::dpi(10, 12), size: gui::dpi(840, 18), ..Default::default() });
         let tip_close = gui::Button::new(&page, gui::ButtonOpts { text: "✕", position: gui::dpi(880, 8), width: gui::dpi_x(28), height: gui::dpi_y(24), ..Default::default() });
         let stat = |i: i32| {
@@ -87,6 +87,3 @@ impl Painel {
         sync_list(&self.list, &rows);
     }
 }
-
-#[allow(dead_code)]
-fn _assert_send(_: &w::HWND) {}

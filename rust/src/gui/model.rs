@@ -193,6 +193,46 @@ pub fn painel_row(s: &Snapshot, boosts: &HashMap<String, f64>, use_title: bool) 
     ]
 }
 
+/// "HH:MM" local de um instante `t` (epoch), sabendo que agora é `now`.
+pub fn clock_hm(t: f64, now: f64) -> String {
+    let l = crate::logbuf::local_now();
+    let day = l.hour as i64 * 3600 + l.minute as i64 * 60 + l.second as i64;
+    let at = (day + (t - now) as i64).rem_euclid(86_400);
+    format!("{:02}:{:02}", at / 3600, at % 3600 / 60)
+}
+
+/// Texto do status de um canal na aba Canais e o selo de boost do título (igual a `_refresh_canais`).
+pub fn channel_status(ch: &str, snaps: &[Snapshot], settings: &crate::config::Settings, boosts: &HashMap<String, f64>, now: f64) -> (String, Option<u8>) {
+    let flt = settings.title_filter.trim();
+    let info = snaps.iter().find_map(|s| s.channels.get(ch));
+    let watching = snaps.iter().any(|s| s.channel.as_deref() == Some(ch));
+    let skipped = snaps.iter().filter_map(|s| s.skipped.get(ch)).copied().filter(|&t| t > now).reduce(f64::max);
+    let connected = snaps.iter().any(|s| s.state != "auth" && s.state != "erro");
+    let sub = match info {
+        None if connected => "verificando…".to_string(),
+        None => "conecte uma conta para verificar".to_string(),
+        Some(i) if !i.exists => "canal não encontrado".to_string(),
+        Some(i) if i.live && !flt.is_empty() && !i.title.to_lowercase().contains(&flt.to_lowercase()) => format!("ao vivo, mas sem \"{flt}\" no título (ignorado)"),
+        Some(i) if i.live => [i.game.clone(), short(&i.title, 55)].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join("  ·  "),
+        Some(_) => "offline".to_string(),
+    };
+    let mut parts = Vec::new();
+    if let Some(&until) = boosts.get(ch) {
+        parts.push(format!("⚡ BOOST ATÉ {}", clock_hm(until, now)));
+    }
+    if watching {
+        parts.push("▶ ASSISTINDO".to_string());
+    } else if let Some(t) = skipped {
+        parts.push(format!("PULADO ATÉ {}", clock_hm(t, now)));
+    }
+    parts.push(sub);
+    let tb = match info {
+        Some(i) if settings.title_boost && i.live && !boosts.contains_key(ch) => title_boost(&i.title),
+        _ => 0,
+    };
+    (parts.join("  ·  "), (tb > 0).then_some(tb))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,5 +345,79 @@ mod tests {
         let idle = painel_row(&snap("x", None), &boosts, true);
         assert_eq!(idle[1], "Nada para assistir agora");
         assert_eq!(idle[10], "AGUARDANDO");
+    }
+
+    fn settings(filter: &str) -> crate::config::Settings {
+        crate::config::Settings {
+            autostart: true,
+            auto_claim_drops: true,
+            auto_claim_points: true,
+            fallback_after_min: 10.0,
+            skip_after_min: 20.0,
+            skip_hours: 4.0,
+            check_online_sec: 60.0,
+            join_chat: true,
+            title_filter: filter.into(),
+            watch_mode: "leve".into(),
+            stall_skip: false,
+            hide_tip: false,
+            title_boost: true,
+            boost_hours: 3.0,
+        }
+    }
+
+    fn known(ch: &str, live: bool, title: &str) -> Snapshot {
+        let mut s = snap("ana", None);
+        s.channels.insert(ch.into(), StreamInfo { login: ch.into(), exists: true, live, title: title.into(), game: "Tibia".into(), ..Default::default() });
+        s
+    }
+
+    #[test]
+    fn channel_status_skipped() {
+        let mut s = known("gaules", false, "");
+        s.skipped.insert("gaules".into(), 1_000.0 + 3600.0);
+        let (txt, _) = channel_status("gaules", &[s], &settings(""), &HashMap::new(), 1_000.0);
+        assert!(txt.starts_with("PULADO ATÉ "), "{txt}");
+    }
+
+    #[test]
+    fn channel_status_live_without_filter_is_ignored() {
+        let s = known("gaules", true, "jogando cs");
+        let (txt, _) = channel_status("gaules", &[s], &settings("!rubinot"), &HashMap::new(), 0.0);
+        assert_eq!(txt, "ao vivo, mas sem \"!rubinot\" no título (ignorado)");
+    }
+
+    #[test]
+    fn channel_status_not_found_and_unknown() {
+        let mut s = snap("ana", None);
+        s.channels.insert("xyz".into(), StreamInfo { login: "xyz".into(), exists: false, ..Default::default() });
+        let (txt, _) = channel_status("xyz", std::slice::from_ref(&s), &settings(""), &HashMap::new(), 0.0);
+        assert_eq!(txt, "canal não encontrado");
+        let (txt, _) = channel_status("novo", &[s], &settings(""), &HashMap::new(), 0.0);
+        assert_eq!(txt, "verificando…");
+        let (txt, _) = channel_status("novo", &[], &settings(""), &HashMap::new(), 0.0);
+        assert_eq!(txt, "conecte uma conta para verificar");
+    }
+
+    #[test]
+    fn channel_status_manual_boost_and_title_seal() {
+        let s = known("gaules", true, "live !rubinot 2x");
+        let boosts = HashMap::from([("gaules".to_string(), 5_000.0)]);
+        let (txt, seal) = channel_status("gaules", std::slice::from_ref(&s), &settings(""), &boosts, 0.0);
+        assert!(txt.starts_with("⚡ BOOST ATÉ "), "{txt}");
+        assert_eq!(seal, None);
+        let (txt, seal) = channel_status("gaules", &[s], &settings(""), &HashMap::new(), 0.0);
+        assert_eq!(seal, Some(2));
+        assert_eq!(txt, "Tibia  ·  live !rubinot 2x");
+    }
+
+    #[test]
+    fn channel_status_watching_and_offline() {
+        let mut s = known("gaules", true, "oi");
+        s.channel = Some("gaules".into());
+        let (txt, _) = channel_status("gaules", &[s], &settings(""), &HashMap::new(), 0.0);
+        assert_eq!(txt, "▶ ASSISTINDO  ·  Tibia  ·  oi");
+        let s = known("gaules", false, "");
+        assert_eq!(channel_status("gaules", &[s], &settings(""), &HashMap::new(), 0.0).0, "offline");
     }
 }

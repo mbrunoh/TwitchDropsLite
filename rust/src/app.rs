@@ -38,7 +38,7 @@ pub struct App {
     miners: Mutex<HashMap<String, MinerHandle>>,
 }
 
-fn real_now() -> f64 {
+pub(crate) fn real_now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
