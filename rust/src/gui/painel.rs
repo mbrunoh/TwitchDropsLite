@@ -78,12 +78,13 @@ impl Painel {
 
     pub fn refresh(&self, app: &App, snaps: &[Snapshot]) {
         let paused = app.paused.load(std::sync::atomic::Ordering::Relaxed);
-        for (i, (v, sub)) in painel_stats(snaps, paused).iter().enumerate() {
+        let now = crate::app::real_now();
+        for (i, (v, sub)) in painel_stats(snaps, paused, now).iter().enumerate() {
             set_text(self.stats[i].hwnd(), &format!(" {}\n {v}\n {sub}", STAT_TITLES[i]));
         }
         let boosts = app.cfg.boosts();
         let use_title = app.cfg.settings().title_boost;
-        let rows: Vec<Vec<String>> = snaps.iter().map(|s| painel_row(s, &boosts, use_title)).collect();
+        let rows: Vec<Vec<String>> = snaps.iter().map(|s| painel_row(s, &boosts, use_title, now)).collect();
         sync_list(&self.list, &rows);
     }
 }

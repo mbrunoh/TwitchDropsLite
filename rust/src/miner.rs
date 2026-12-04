@@ -73,17 +73,41 @@ pub struct Snapshot {
     pub mode: String,
     pub watched_sec: u64,
     pub total_sec: u64,
+    /// Instante do último tick bom; a GUI soma o tempo desde ele (até 20 s) para o contador andar a cada segundo.
+    pub live_since: Option<f64>,
     pub paused: bool,
     pub chat: &'static str,
     pub channels: HashMap<String, StreamInfo>,
     pub skipped: HashMap<String, f64>,
 }
 
+impl Snapshot {
+    fn since(&self, now: f64) -> u64 {
+        self.live_since.map(|t| (now - t).clamp(0.0, WATCH_INTERVAL) as u64).unwrap_or(0)
+    }
+    pub fn watched_at(&self, now: f64) -> u64 {
+        self.watched_sec + self.since(now)
+    }
+    pub fn total_at(&self, now: f64) -> u64 {
+        self.total_sec + self.since(now)
+    }
+}
+
 pub(crate) struct Sess {
     pub(crate) mode: String,
     pub(crate) watched: f64,
+    last_ok: Option<f64>,
     channel_id: Option<String>,
     watch: WatchSession,
+}
+
+impl Sess {
+    /// Soma o tempo desde o último tick bom (no máximo um intervalo) e devolve quanto somou.
+    fn advance(&mut self, now: f64) -> f64 {
+        let dt = self.last_ok.map(|t| (now - t).clamp(0.0, WATCH_INTERVAL)).unwrap_or(0.0);
+        self.watched += dt;
+        dt
+    }
 }
 
 #[derive(Default)]
@@ -158,6 +182,7 @@ impl Miner {
             mode: s.map(|s| s.mode.clone()).unwrap_or_default(),
             watched_sec: s.map(|s| s.watched as u64).unwrap_or(0),
             total_sec: self.total_watched as u64,
+            live_since: s.and_then(|s| s.last_ok),
             paused: self.paused.load(Ordering::Relaxed),
             chat: self.chat_state(),
             channels: self.channels.clone(),
@@ -264,6 +289,10 @@ impl Miner {
             self.select_channel();
         }
         if self.paused.load(Ordering::Relaxed) {
+            if let Some(s) = self.sess.as_mut() {
+                self.total_watched += s.advance(now);
+                s.last_ok = None;
+            }
             self.set_state("pausado", "Pausado");
             return Ok(());
         }
@@ -400,6 +429,7 @@ impl Miner {
         self.sess = Some(Sess {
             mode: if st.watch_mode == "reserva" { "reserva" } else { "leve" }.into(),
             watched: 0.0,
+            last_ok: None,
             channel_id: self.channels.get(&target).and_then(|i| i.id.clone()).filter(|i| !i.is_empty()),
             watch: WatchSession { login: target.clone(), ..Default::default() },
         });
@@ -475,6 +505,7 @@ impl Miner {
 
     // ------------------------------------------------------------ assistir
     fn watch(&mut self) -> Result<(), TwitchError> {
+        let now = (self.now)();
         let (Some(client), Some(sess)) = (self.client.as_mut(), self.sess.as_mut()) else { return Ok(()) };
         let full = sess.mode == "reserva";
         match client.watch_tick(&mut sess.watch, full)? {
@@ -487,8 +518,8 @@ impl Miner {
                 self.select_channel();
             }
             Tick::Ok => {
-                sess.watched += WATCH_INTERVAL;
-                self.total_watched += WATCH_INTERVAL;
+                self.total_watched += sess.advance(now);
+                sess.last_ok = Some(now);
             }
             Tick::Erro => {}
         }
@@ -806,6 +837,31 @@ mod tests {
         let mut h = make(&["b"]);
         h.run_for(120);
         assert_eq!(h.st().points_claims.first(), Some(&("id_b".to_string(), "bau1".to_string())));
+    }
+
+    #[test]
+    fn watched_time_counts_every_second() {
+        let mut h = make(&["b"]);
+        h.run_for(45); // ticks ok em +0, +20 e +40
+        let now = *h.clock.lock().unwrap();
+        let s = h.m.snapshot();
+        assert_eq!((s.watched_at(now), s.total_at(now)), (45, 45));
+        assert_eq!(s.watched_at(now + 7.0), 52);
+        assert_eq!(s.watched_at(now + 60.0), 60, "sem tick novo, no máximo 20 s além do último");
+    }
+
+    #[test]
+    fn pause_stops_the_watch_clock() {
+        let mut h = make(&["b"]);
+        h.run_for(45);
+        h.paused.store(true, Ordering::Relaxed);
+        h.run_for(30);
+        let now = *h.clock.lock().unwrap();
+        assert_eq!(h.m.snapshot().watched_at(now), 45);
+        h.paused.store(false, Ordering::Relaxed);
+        h.run_for(1);
+        let now = *h.clock.lock().unwrap();
+        assert_eq!(h.m.snapshot().watched_at(now), 46, "só o segundo depois de retomar conta");
     }
 
     #[test]

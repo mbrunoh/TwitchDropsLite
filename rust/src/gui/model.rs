@@ -102,7 +102,7 @@ pub fn sidebar(snaps: &[Snapshot], paused: bool) -> (Dot, String, String) {
 }
 
 /// Os 4 totais do Painel: (valor, detalhe) de ASSISTINDO, TEMPO ASSISTIDO, LIVE COINS (EST.), BAÚS DE PONTOS.
-pub fn painel_stats(snaps: &[Snapshot], paused: bool) -> [(String, String); 3] {
+pub fn painel_stats(snaps: &[Snapshot], paused: bool, now: f64) -> [(String, String); 3] {
     let watching: Vec<&Snapshot> = snaps.iter().filter(|s| s.channel.is_some() && !s.paused).collect();
     let watch = match watching.first() {
         Some(w) => {
@@ -111,9 +111,9 @@ pub fn painel_stats(snaps: &[Snapshot], paused: bool) -> [(String, String); 3] {
         }
         None => ("—".into(), if paused { "pausado".into() } else { "nenhum canal elegível".into() }),
     };
-    let total: u64 = snaps.iter().map(|s| s.total_sec).sum();
+    let total: u64 = snaps.iter().map(|s| s.total_at(now)).sum();
     let time = (if snaps.is_empty() { "—".into() } else { fmt_dur(total) }, "desde que o app abriu".into());
-    let coins: u64 = snaps.iter().map(|s| live_coins(s.total_sec)).sum();
+    let coins: u64 = snaps.iter().map(|s| live_coins(s.total_at(now))).sum();
     [watch, time, (thousands(coins as i64), "10 a cada 5 min".into())]
 }
 
@@ -131,7 +131,7 @@ pub const PAINEL_COLS: &[(&str, i32)] = &[
 ];
 
 /// Uma linha do Painel por conta (colunas de PAINEL_COLS).
-pub fn painel_row(s: &Snapshot, boosts: &HashMap<String, f64>, use_title: bool) -> Vec<String> {
+pub fn painel_row(s: &Snapshot, boosts: &HashMap<String, f64>, use_title: bool, now: f64) -> Vec<String> {
     let pill = if s.paused {
         "PAUSADO"
     } else if s.state == "assistindo" {
@@ -174,8 +174,8 @@ pub fn painel_row(s: &Snapshot, boosts: &HashMap<String, f64>, use_title: bool) 
         boost,
         mode.into(),
         chat.into(),
-        fmt_dur(s.watched_sec),
-        next_block_text(s.watched_sec),
+        fmt_dur(s.watched_at(now)),
+        next_block_text(s.watched_at(now)),
         pill.into(),
     ]
 }
@@ -300,21 +300,23 @@ mod tests {
     #[test]
     fn painel_stats_values() {
         let mut a = snap("a", Some("b"));
-        a.total_sec = 900;
-        let st = painel_stats(&[a], false);
+        a.total_sec = 890;
+        a.live_since = Some(50.0);
+        let st = painel_stats(&[a], false, 60.0);
         assert_eq!(st.len(), 3);
         assert_eq!(st[0], ("B".to_string(), "Tibia".to_string()));
         assert_eq!(st[1].0, "15 min");
         assert_eq!(st[2].0, "30");
-        assert_eq!(painel_stats(&[], false)[0], ("—".to_string(), "nenhum canal elegível".to_string()));
+        assert_eq!(painel_stats(&[], false, 0.0)[0], ("—".to_string(), "nenhum canal elegível".to_string()));
     }
 
     #[test]
     fn painel_row_columns() {
         let mut s = snap("conta", Some("b"));
-        s.watched_sec = 320;
+        s.watched_sec = 300;
+        s.live_since = Some(1000.0);
         let boosts: HashMap<String, f64> = HashMap::new();
-        let r = painel_row(&s, &boosts, true);
+        let r = painel_row(&s, &boosts, true, 1020.0);
         assert_eq!(r[0], "conta");
         assert_eq!(r[1], "B");
         assert_eq!(r[4], "POSSÍVEL 2X");
@@ -325,8 +327,8 @@ mod tests {
         assert_eq!(r[9], "● AO VIVO");
         let mut b = HashMap::new();
         b.insert("b".to_string(), 1.0);
-        assert_eq!(painel_row(&s, &b, true)[4], "⚡ BOOST MANUAL");
-        let idle = painel_row(&snap("x", None), &boosts, true);
+        assert_eq!(painel_row(&s, &b, true, 1020.0)[4], "⚡ BOOST MANUAL");
+        let idle = painel_row(&snap("x", None), &boosts, true, 0.0);
         assert_eq!(idle[1], "Nada para assistir agora");
         assert_eq!(idle[9], "AGUARDANDO");
     }
