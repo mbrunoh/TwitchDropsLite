@@ -85,14 +85,12 @@ pub struct Snapshot {
     pub drop: Option<DropView>,
     pub points: Option<i64>,
     pub bonus_claimed: u32,
-    pub drops_claimed: u32,
     pub watched_sec: u64,
     pub total_sec: u64,
     pub paused: bool,
     pub chat: &'static str,
     pub channels: HashMap<String, StreamInfo>,
     pub skipped: HashMap<String, f64>,
-    pub inventory: Vec<Campaign>,
 }
 
 pub(crate) struct Sess {
@@ -195,14 +193,12 @@ impl Miner {
             drop: s.and_then(|s| s.drop.clone()),
             points: self.points_balance,
             bonus_claimed: self.bonus_claimed,
-            drops_claimed: self.drops_claimed,
             watched_sec: s.map(|s| s.watched as u64).unwrap_or(0),
             total_sec: self.total_watched as u64,
             paused: self.paused.load(Ordering::Relaxed),
             chat: self.chat_state(),
             channels: self.channels.clone(),
             skipped: self.skipped.clone(),
-            inventory: self.inventory.clone(),
         }
     }
 

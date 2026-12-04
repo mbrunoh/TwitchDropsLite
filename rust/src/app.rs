@@ -27,7 +27,6 @@ pub enum UiMsg {
     Show,
     Toast(String, Tone),
     LoginResult(bool, String),
-    Quit,
 }
 
 pub struct App {
@@ -217,13 +216,13 @@ impl App {
                 std::process::Command::new(exe).arg("--login").arg(&out).creation_flags(CREATE_NO_WINDOW).status()
             });
             if let Err(e) = run {
-                me.send(UiMsg::LoginResult(false, format!("Não consegui abrir a janela de login ({e}). Use a opção 2.")));
+                me.send(UiMsg::LoginResult(false, format!("Não consegui abrir a janela de login ({e}). Cole o endereço na aba Contas.")));
                 return;
             }
             let token = std::fs::read_to_string(&out).map(|t| t.trim().to_string()).unwrap_or_default();
             let _ = std::fs::remove_file(&out);
             if token.is_empty() {
-                me.send(UiMsg::LoginResult(false, "A janela de login foi fechada sem concluir. Tente de novo ou use a opção 2.".into()));
+                me.send(UiMsg::LoginResult(false, "A janela de login foi fechada sem concluir. Tente de novo ou cole o endereço na aba Contas.".into()));
                 return;
             }
             me.report_login(me.finish_login(&token));

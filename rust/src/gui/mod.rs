@@ -90,7 +90,7 @@ impl Ui {
         let wnd = gui::WindowMain::new(gui::WindowMainOpts {
             title: &format!("{APP_TITLE} {APP_VERSION}"),
             size: gui::dpi(940, 600),
-            class_icon: gui::Icon::Idi(co::IDI::APPLICATION), // ponytail: Icon::Id(1) quando a Task 10 embutir os .ico
+            class_icon: gui::Icon::Id(1),
             ..Default::default()
         });
         let painel = painel::Painel::new(&wnd);
@@ -199,7 +199,6 @@ impl Ui {
             let m = self.st.borrow().rx.try_recv();
             match m {
                 Ok(UiMsg::Show) => self.show(None),
-                Ok(UiMsg::Quit) => return self.quit(),
                 Ok(UiMsg::Toast(t, tone)) => self.toast(&t, tone),
                 Ok(UiMsg::LoginResult(true, text)) => {
                     self.show(Some(0));

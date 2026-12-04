@@ -1,6 +1,6 @@
 //! Ícone da bandeja (Shell_NotifyIcon) e o menu de contexto.
 
-use winsafe::{self as w, co, prelude::*};
+use winsafe::{self as w, co};
 
 pub const WM_TRAY: u32 = 0x8001; // WM_APP + 1
 pub const CMD_OPEN: u16 = 1;

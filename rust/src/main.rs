@@ -1,5 +1,4 @@
 #![windows_subsystem = "windows"]
-#![allow(dead_code, unused_imports)] // ponytail: removido quando a GUI (Task 8+) usar tudo
 
 mod app;
 mod autostart;

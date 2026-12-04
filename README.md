@@ -129,3 +129,51 @@ src/autostart.py     iniciar com o Windows
 src/icon.py          ícone desenhado em código
 tests/               testes da lógica (python -m pytest tests)
 ```
+
+## Versão Rust (mais leve)
+
+A pasta `rust/` é a mesma ferramenta reescrita em Rust, com controles nativos do Windows
+(sem o tema escuro). Lê o mesmo `config.json` (mesma pasta, mesma criptografia DPAPI),
+então dá para trocar e voltar sem refazer nada.
+
+**Gerar:** com o Rust instalado (`rustup`, toolchain MSVC), rode `rust\build.bat`.
+Sai `rust\dist\TwitchDropsLite.exe` (~2 MB, sem instalar nada).
+
+**Testar sem mexer no app atual:** aponte para outra pasta de dados. Nesse modo ele usa
+outra porta de instância única e nunca mexe na inicialização com o Windows:
+
+```powershell
+$env:TDL_DATA_DIR = "$env:TEMP\tdl-teste"
+.\rust\dist\TwitchDropsLite.exe
+```
+
+**Trocar de vez:** saia do app Python (bandeja → Sair), rode o `.exe` novo uma vez
+(sem `TDL_DATA_DIR`) e, se "Iniciar junto com o Windows" estiver ligado, ele regrava a
+chave de inicialização apontando para si. Para voltar, faça o mesmo com o `.exe` antigo.
+
+**Login:** "Entrar com a Twitch" abre a página da Twitch no Microsoft Edge em modo app
+(janela própria, InPrivate, perfil temporário apagado no fim). Sem o Edge, use o campo de
+colar o endereço na aba Contas.
+
+**Memória** (Windows 11, uma conta, medido com `Get-Process`/contador de desempenho):
+
+| | Python | Rust |
+|---|---|---|
+| Memória no Gerenciador de Tarefas (WS privado) | 47 MB | 2,2 MB |
+| Bytes privados | 88 MB (+1 MB do bootloader) | 3,0 MB |
+| Working set total (inclui DLLs do Windows compartilhadas) | 76 MB | 18–20 MB |
+| Tamanho do .exe | 27 MB | 2,2 MB |
+
+Números do Rust medidos com a janela fechada e aberta (praticamente iguais) e uma conta
+de teste; com farm real eles ainda serão confirmados.
+
+```
+rust/src/main.rs     ponto de entrada (instância única, --login)
+rust/src/app.rs      núcleo: contas, mineradores, login
+rust/src/miner.rs    lógica por conta (porte do miner.py, com os mesmos testes)
+rust/src/twitch*.rs  GQL, HLS, minuto assistido, drops, pontos
+rust/src/chat.rs     presença no chat (somente leitura)
+rust/src/gui/        janela nativa (WinSafe) e bandeja
+rust/src/login.rs    login pelo Edge em modo app
+rust/build.rs        embute os ícones no .exe (sem rc.exe)
+```
