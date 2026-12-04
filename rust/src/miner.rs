@@ -12,18 +12,25 @@ const POINTS_INTERVAL: f64 = 90.0;
 const SPADE_INTERVAL: f64 = 60.0;
 const VALIDATE_INTERVAL: f64 = 3600.0;
 
-/// 3 ou 2 se o título sugere multiplicador de Live Coins; 0 caso contrário.
-/// Equivale às regex do Python com limites `(?<![a-z0-9])`/`(?![a-z0-9])`.
-pub fn title_boost(title: &str) -> u8 {
-    let lower = title.to_lowercase();
-    let words: Vec<&str> = lower.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
-    if words.iter().any(|w| matches!(*w, "3x" | "x3" | "triplo" | "triple")) {
-        return 3;
+fn words(s: &str) -> Vec<String> {
+    s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
+}
+
+/// 3 ou 2 se o título tem uma palavra-chave de 3x/2x das configurações; 0 caso contrário
+/// (ou se a opção estiver desligada). Compara palavras inteiras; frases, palavra por palavra em sequência.
+pub fn title_boost(title: &str, st: &Settings) -> u8 {
+    if !st.title_boost {
+        return 0;
     }
-    if words.iter().any(|w| matches!(*w, "2x" | "x2" | "dobro" | "dobrado" | "double" | "boost" | "boosted" | "boostado")) {
-        return 2;
+    let t = words(title);
+    let has = |list: &str| list.split(',').map(words).filter(|k| !k.is_empty()).any(|k| t.windows(k.len()).any(|w| w == k.as_slice()));
+    if has(&st.boost_words_3x) {
+        3
+    } else if has(&st.boost_words_2x) {
+        2
+    } else {
+        0
     }
-    0
 }
 
 pub trait ChatLink: Send {
@@ -434,7 +441,7 @@ impl Miner {
             watch: WatchSession { login: target.clone(), ..Default::default() },
         });
         let prio = order.iter().position(|c| *c == target).map(|i| i + 1).unwrap_or(0);
-        let why = match self.rank(&target, &boosts, st.title_boost) {
+        let why = match self.rank(&target, &boosts, &st) {
             0 => ", boost manual",
             1 => ", 3x no título",
             2 => ", 2x no título",
@@ -454,18 +461,15 @@ impl Miner {
     }
 
     /// 0 = boost manual, 1 = 3x no título, 2 = 2x no título, 3 = normal.
-    fn rank(&self, c: &str, boosts: &HashMap<String, f64>, use_title: bool) -> u8 {
+    fn rank(&self, c: &str, boosts: &HashMap<String, f64>, st: &Settings) -> u8 {
         if boosts.contains_key(c) {
             return 0;
         }
-        if use_title {
-            match title_boost(self.channels.get(c).map(|i| i.title.as_str()).unwrap_or("")) {
-                3 => return 1,
-                2 => return 2,
-                _ => {}
-            }
+        match title_boost(self.channels.get(c).map(|i| i.title.as_str()).unwrap_or(""), st) {
+            3 => 1,
+            2 => 2,
+            _ => 3,
         }
-        3
     }
 
     fn pick(&self, order: &[String], st: &Settings, boosts: &HashMap<String, f64>) -> Option<String> {
@@ -473,7 +477,7 @@ impl Miner {
             .iter()
             .enumerate()
             .filter(|(_, c)| self.eligible(c, st))
-            .min_by_key(|(i, c)| (self.rank(c, boosts, st.title_boost), *i))
+            .min_by_key(|(i, c)| (self.rank(c, boosts, st), *i))
             .map(|(_, c)| c.clone())
     }
 
@@ -905,15 +909,27 @@ mod tests {
     }
 
     #[test]
-    fn title_boost_regex() {
-        assert_eq!(title_boost("LIVE COINS 2X !rubinot"), 2);
-        assert_eq!(title_boost("evento x3 hoje"), 3);
-        assert_eq!(title_boost("live em DOBRO"), 2);
-        assert_eq!(title_boost("!6x1 !rubinot"), 0);
-        assert_eq!(title_boost("MS 1500 !rubinot"), 0);
-        assert_eq!(title_boost("x2 e 3x"), 3);
-        assert_eq!(title_boost("BOOSTADO hoje"), 2);
-        assert_eq!(title_boost("boosts"), 0);
+    fn title_boost_default_words() {
+        let st = Settings::default();
+        assert_eq!(title_boost("LIVE COINS 2X !rubinot", &st), 2);
+        assert_eq!(title_boost("evento x3 hoje", &st), 3);
+        assert_eq!(title_boost("live em DOBRO", &st), 2);
+        assert_eq!(title_boost("!6x1 !rubinot", &st), 0);
+        assert_eq!(title_boost("MS 1500 !rubinot", &st), 0);
+        assert_eq!(title_boost("x2 e 3x", &st), 3);
+        assert_eq!(title_boost("BOOSTADO hoje", &st), 2);
+        assert_eq!(title_boost("boosts", &st), 0);
+    }
+
+    #[test]
+    fn title_boost_custom_words() {
+        let mut st = Settings { boost_words_2x: "Evento Especial, promoção".into(), boost_words_3x: String::new(), ..Default::default() };
+        assert_eq!(title_boost("evento especial hoje !rubinot", &st), 2);
+        assert_eq!(title_boost("PROMOÇÃO!", &st), 2);
+        assert_eq!(title_boost("evento hoje especial", &st), 0, "frase precisa das palavras em sequência");
+        assert_eq!(title_boost("3x hoje", &st), 0, "lista de 3x esvaziada pelo usuário");
+        st.title_boost = false;
+        assert_eq!(title_boost("promoção", &st), 0);
     }
 
     #[test]

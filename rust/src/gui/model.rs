@@ -1,6 +1,6 @@
 //! Textos da interface calculados a partir dos snapshots (sem Win32, testável).
 
-use crate::config::APP_TITLE;
+use crate::config::{Settings, APP_TITLE};
 use crate::miner::{title_boost, Snapshot};
 use std::collections::HashMap;
 
@@ -131,7 +131,7 @@ pub const PAINEL_COLS: &[(&str, i32)] = &[
 ];
 
 /// Uma linha do Painel por conta (colunas de PAINEL_COLS).
-pub fn painel_row(s: &Snapshot, boosts: &HashMap<String, f64>, use_title: bool, now: f64) -> Vec<String> {
+pub fn painel_row(s: &Snapshot, boosts: &HashMap<String, f64>, st: &Settings, now: f64) -> Vec<String> {
     let pill = if s.paused {
         "PAUSADO"
     } else if s.state == "assistindo" {
@@ -150,7 +150,7 @@ pub fn painel_row(s: &Snapshot, boosts: &HashMap<String, f64>, use_title: bool, 
         return r;
     };
     let info = &s.channel_info;
-    let tb = if use_title { title_boost(&info.title) } else { 0 };
+    let tb = title_boost(&info.title, st);
     let boost = if boosts.contains_key(ch) {
         "⚡ BOOST MANUAL".to_string()
     } else if tb > 0 {
@@ -214,7 +214,7 @@ pub fn channel_status(ch: &str, snaps: &[Snapshot], settings: &crate::config::Se
     }
     parts.push(sub);
     let tb = match info {
-        Some(i) if settings.title_boost && i.live && !boosts.contains_key(ch) => title_boost(&i.title),
+        Some(i) if i.live && !boosts.contains_key(ch) => title_boost(&i.title, settings),
         _ => 0,
     };
     (parts.join("  ·  "), (tb > 0).then_some(tb))
@@ -316,7 +316,8 @@ mod tests {
         s.watched_sec = 300;
         s.live_since = Some(1000.0);
         let boosts: HashMap<String, f64> = HashMap::new();
-        let r = painel_row(&s, &boosts, true, 1020.0);
+        let st = settings("");
+        let r = painel_row(&s, &boosts, &st, 1020.0);
         assert_eq!(r[0], "conta");
         assert_eq!(r[1], "B");
         assert_eq!(r[4], "POSSÍVEL 2X");
@@ -327,25 +328,14 @@ mod tests {
         assert_eq!(r[9], "● AO VIVO");
         let mut b = HashMap::new();
         b.insert("b".to_string(), 1.0);
-        assert_eq!(painel_row(&s, &b, true, 1020.0)[4], "⚡ BOOST MANUAL");
-        let idle = painel_row(&snap("x", None), &boosts, true, 0.0);
+        assert_eq!(painel_row(&s, &b, &st, 1020.0)[4], "⚡ BOOST MANUAL");
+        let idle = painel_row(&snap("x", None), &boosts, &st, 0.0);
         assert_eq!(idle[1], "Nada para assistir agora");
         assert_eq!(idle[9], "AGUARDANDO");
     }
 
     fn settings(filter: &str) -> crate::config::Settings {
-        crate::config::Settings {
-            autostart: true,
-            auto_claim_points: true,
-            skip_hours: 4.0,
-            check_online_sec: 60.0,
-            join_chat: true,
-            title_filter: filter.into(),
-            watch_mode: "leve".into(),
-            hide_tip: false,
-            title_boost: true,
-            boost_hours: 3.0,
-        }
+        crate::config::Settings { title_filter: filter.into(), ..Default::default() }
     }
 
     fn known(ch: &str, live: bool, title: &str) -> Snapshot {

@@ -22,6 +22,8 @@ fn default_settings() -> Value {
         "watch_mode": "leve",
         "hide_tip": false,
         "title_boost": true,
+        "boost_words_3x": "3x, x3, triplo, triple",
+        "boost_words_2x": "2x, x2, dobro, dobrado, double, boost, boosted, boostado",
         "boost_hours": 3,
     })
 }
@@ -138,7 +140,16 @@ pub struct Settings {
     pub watch_mode: String,
     pub hide_tip: bool,
     pub title_boost: bool,
+    /// Palavras-chave separadas por vírgula; uma frase vale se as palavras aparecem em sequência.
+    pub boost_words_3x: String,
+    pub boost_words_2x: String,
     pub boost_hours: f64,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings::from_value(&Value::Null)
+    }
 }
 
 impl Settings {
@@ -158,6 +169,8 @@ impl Settings {
             watch_mode: s("watch_mode"),
             hide_tip: b("hide_tip"),
             title_boost: b("title_boost"),
+            boost_words_3x: s("boost_words_3x"),
+            boost_words_2x: s("boost_words_2x"),
             boost_hours: f("boost_hours"),
         }
     }
@@ -467,6 +480,8 @@ mod tests {
         assert_eq!(s.watch_mode, "leve");
         assert_eq!(s.check_online_sec, 60.0);
         assert!(s.autostart && s.join_chat && s.title_boost);
+        assert_eq!(s.boost_words_3x, "3x, x3, triplo, triple");
+        assert_eq!(s.boost_words_2x, "2x, x2, dobro, dobrado, double, boost, boosted, boostado");
         assert!(c.channels().is_empty());
     }
 

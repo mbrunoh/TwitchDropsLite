@@ -83,8 +83,8 @@ impl Painel {
             set_text(self.stats[i].hwnd(), &format!(" {}\n {v}\n {sub}", STAT_TITLES[i]));
         }
         let boosts = app.cfg.boosts();
-        let use_title = app.cfg.settings().title_boost;
-        let rows: Vec<Vec<String>> = snaps.iter().map(|s| painel_row(s, &boosts, use_title, now)).collect();
+        let st = app.cfg.settings();
+        let rows: Vec<Vec<String>> = snaps.iter().map(|s| painel_row(s, &boosts, &st, now)).collect();
         sync_list(&self.list, &rows);
     }
 }
