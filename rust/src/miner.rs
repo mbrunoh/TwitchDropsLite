@@ -40,6 +40,10 @@ pub trait Backend: Send + Sync {
     fn refresh(&self, refresh: &str) -> Option<Refreshed>;
     fn client(&self, token: &str, device_id: &str, user_id: &str, hashes: &HashMap<String, String>) -> Box<dyn Api>;
     fn chat(&self, login: &str, token: Arc<Mutex<String>>) -> Box<dyn ChatLink>;
+    /// device_id novo para uma conta (cookie unique_id da twitch.tv).
+    fn new_device_id(&self) -> String {
+        twitch::new_device_id()
+    }
 }
 
 /// Backend real (rede da Twitch).
