@@ -2,5 +2,6 @@
 
 mod config;
 mod logbuf;
+mod twitch;
 
 fn main() {}
