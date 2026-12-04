@@ -151,9 +151,11 @@ $env:TDL_DATA_DIR = "$env:TEMP\tdl-teste"
 (sem `TDL_DATA_DIR`) e, se "Iniciar junto com o Windows" estiver ligado, ele regrava a
 chave de inicialização apontando para si. Para voltar, faça o mesmo com o `.exe` antigo.
 
-**Login:** "Entrar com a Twitch" abre a página da Twitch no Microsoft Edge em modo app
-(janela própria, InPrivate, perfil temporário apagado no fim). Sem o Edge, use o campo de
-colar o endereço na aba Contas.
+**Login:** "Entrar com a Twitch" abre a autorização da Twitch no Microsoft Edge em modo app
+(janela própria, com um perfil guardado em `edge-login` na pasta de dados). Na primeira vez
+você entra com usuário e senha; depois a sessão fica salva e basta clicar em autorizar. Para
+adicionar outra conta, use "Não é você?" nessa tela. Sem o Edge, use o campo de colar o
+endereço na aba Contas.
 
 **Memória** (Windows 11, uma conta, medido com `Get-Process`/contador de desempenho):
 

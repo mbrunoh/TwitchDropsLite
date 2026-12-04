@@ -1,9 +1,9 @@
 //! Janela de login (processo separado `--login <arquivo>`).
 //!
-//! Abre a página de login da Twitch no Edge em modo app (o mesmo motor do WebView2, já
-//! instalado no Windows), InPrivate e com perfil temporário. A cada 400 ms lê a URL das abas
-//! pela porta local do DevTools; quando a Twitch volta com `#access_token=`, grava o token
-//! em `out`, fecha o Edge e apaga o perfil.
+//! Abre a autorização da Twitch no Edge em modo app (o mesmo motor do WebView2, já instalado
+//! no Windows), com um perfil próprio na pasta de dados: a sessão da Twitch fica salva e, da
+//! segunda vez em diante, basta autorizar. A cada 400 ms lê a URL das abas pela porta local do
+//! DevTools; quando a Twitch volta com `#access_token=`, grava o token em `out` e fecha o Edge.
 
 use crate::twitch::{extract_token, LOGIN_URL};
 use serde_json::Value;
@@ -24,6 +24,17 @@ fn edge_path() -> Option<PathBuf> {
         .find(|p| p.exists())
 }
 
+pub(crate) fn profile_dir() -> PathBuf {
+    crate::config::data_dir().join("edge-login")
+}
+
+fn edge_args(profile: &Path) -> Vec<String> {
+    let mut args = vec![format!("--app={LOGIN_URL}"), format!("--user-data-dir={}", profile.display())];
+    let fixed = ["--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disk-cache-size=1048576", "--window-size=520,780"];
+    args.extend(fixed.iter().map(|a| a.to_string()));
+    args
+}
+
 /// Lê as abas abertas pela porta que o Edge anotou em `DevToolsActivePort`.
 fn poll_token(profile: &Path) -> Option<String> {
     let port = std::fs::read_to_string(profile.join("DevToolsActivePort")).ok()?;
@@ -37,13 +48,9 @@ pub fn run(out: &Path) {
         log::warn!(target: "login", "Microsoft Edge não encontrado; use a opção de colar o endereço.");
         return;
     };
-    let profile = std::env::temp_dir().join(format!("tdl_login_edge_{}", std::process::id()));
-    let child = Command::new(edge)
-        .arg("--inprivate")
-        .arg(format!("--app={LOGIN_URL}"))
-        .arg(format!("--user-data-dir={}", profile.display()))
-        .args(["--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--window-size=520,780"])
-        .spawn();
+    let profile = profile_dir();
+    let _ = std::fs::remove_file(profile.join("DevToolsActivePort")); // porta de uma sessão anterior
+    let child = Command::new(edge).args(edge_args(&profile)).spawn();
     let Ok(mut child) = child else { return };
     loop {
         std::thread::sleep(Duration::from_millis(400));
@@ -57,13 +64,6 @@ pub fn run(out: &Path) {
     }
     let _ = child.kill();
     let _ = child.wait();
-    // os processos filhos do Edge soltam os arquivos do perfil logo depois
-    for _ in 0..20 {
-        if std::fs::remove_dir_all(&profile).is_ok() || !profile.exists() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(250));
-    }
 }
 
 #[cfg(test)]
@@ -85,6 +85,24 @@ mod tests {
         let list = json!([{"type": "page", "url": "https://id.twitch.tv/oauth2/authorize?response_type=token"}]);
         assert_eq!(token_in_targets(&list), None);
         assert_eq!(token_in_targets(&json!({"erro": 1})), None);
+    }
+
+    #[test]
+    fn keeps_twitch_session_between_logins() {
+        let profile = Path::new(r"C:\dados\edge-login");
+        let args = edge_args(profile);
+        assert!(!args.iter().any(|a| a == "--inprivate"), "InPrivate perde a sessão: {args:?}");
+        assert!(args.contains(&r"--user-data-dir=C:\dados\edge-login".to_string()), "{args:?}");
+        assert!(args.contains(&format!("--app={LOGIN_URL}")));
+        assert_eq!(profile_dir(), crate::config::data_dir().join("edge-login"));
+    }
+
+    #[test]
+    fn login_url_asks_only_for_authorization() {
+        assert!(LOGIN_URL.starts_with("https://id.twitch.tv/oauth2/authorize?"));
+        for part in [&format!("client_id={}", crate::twitch::CLIENT_ID), "response_type=token", "force_verify=true", "redirect_uri=https%3A%2F%2Fwww.twitch.tv%2F"] {
+            assert!(LOGIN_URL.contains(part), "{part}");
+        }
     }
 
     #[test]

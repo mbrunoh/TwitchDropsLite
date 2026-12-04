@@ -11,7 +11,9 @@ pub const CLIENT_URL: &str = "https://www.twitch.tv";
 pub const USER_AGENT: &str = "Dalvik/2.1.0 (Linux; U; Android 16; SM-S911B Build/TP1A.220624.014) tv.twitch.android.app/31.8.0/3108006";
 pub const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
 pub const GQL_URL: &str = "https://gql.twitch.tv/gql";
-pub const LOGIN_URL: &str = "https://www.twitch.tv/login?client_id=kd1unb4b3q4t58fwlpcbzcbnm76a8fp&redirect_params=client_id%3Dkd1unb4b3q4t58fwlpcbzcbnm76a8fp%26redirect_uri%3Dhttps%253A%252F%252Fwww.twitch.tv%252F%26response_type%3Dtoken";
+/// Autorização OAuth direta: sem sessão, a Twitch manda para o login e volta; com sessão, só pede
+/// para autorizar (`force_verify` mostra a tela sempre, com "Não é você?" para trocar de conta).
+pub const LOGIN_URL: &str = "https://id.twitch.tv/oauth2/authorize?client_id=kd1unb4b3q4t58fwlpcbzcbnm76a8fp&redirect_uri=https%3A%2F%2Fwww.twitch.tv%2F&response_type=token&force_verify=true";
 pub const RAW_STREAM_QUERY: &str = "query($channel:String!){user(login:$channel){id login displayName stream{id viewersCount} broadcastSettings{title game{id name displayName}}}}";
 
 /// nome lógico, operationName, sha256 (pode ser sobrescrito em config.json "gql_hashes").
