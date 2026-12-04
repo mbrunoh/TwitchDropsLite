@@ -97,8 +97,10 @@ pub fn painel_stats(snaps: &[Snapshot], paused: bool, now: f64) -> [(String, Str
     let watching: Vec<&Snapshot> = snaps.iter().filter(|s| s.channel.is_some() && !s.paused).collect();
     let watch = match watching.first() {
         Some(w) => {
-            let extra = if watching.len() > 1 { format!("  +{} conta(s)", watching.len() - 1) } else { String::new() };
-            (short(&display(w), 16), short(&w.channel_info.game, 26) + &extra)
+            let n = watching.len();
+            let who = if n == 1 { "1 conta assistindo".to_string() } else { format!("{n} contas assistindo") };
+            let game = short(&w.channel_info.game, 26);
+            (short(&display(w), 16), if game.is_empty() { who } else { format!("{game} · {who}") })
         }
         None => ("—".into(), if paused { "pausado".into() } else { "nenhum canal elegível".into() }),
     };
@@ -293,9 +295,12 @@ mod tests {
         a.total_sec = 890;
         a.coin_marks = 3;
         a.live_since = Some(50.0);
-        let st = painel_stats(&[a], false, 60.0);
+        let st = painel_stats(&[a.clone()], false, 60.0);
         assert_eq!(st.len(), 3);
-        assert_eq!(st[0], ("B".to_string(), "Tibia".to_string()));
+        assert_eq!(st[0], ("B".to_string(), "Tibia · 1 conta assistindo".to_string()));
+        assert_eq!(painel_stats(&[a.clone(), a.clone()], false, 60.0)[0].1, "Tibia · 2 contas assistindo");
+        a.channel_info.game.clear();
+        assert_eq!(painel_stats(&[a], false, 60.0)[0].1, "1 conta assistindo");
         assert_eq!(st[1].0, "15 min");
         assert_eq!(st[2].0, "30");
         assert_eq!(painel_stats(&[], false, 0.0)[0], ("—".to_string(), "nenhum canal elegível".to_string()));
