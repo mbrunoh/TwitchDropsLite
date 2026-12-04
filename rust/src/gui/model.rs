@@ -1,7 +1,7 @@
 //! Textos da interface calculados a partir dos snapshots (sem Win32, testável).
 
 use crate::config::{Settings, APP_TITLE};
-use crate::miner::{title_boost, Snapshot};
+use crate::miner::{title_boost, Snapshot, COIN_MARK};
 use std::collections::HashMap;
 
 pub fn fmt_dur(sec: u64) -> String {
@@ -35,19 +35,11 @@ pub fn thousands(n: i64) -> String {
     if n < 0 { format!("-{out}") } else { out }
 }
 
-pub fn live_coins(total_sec: u64) -> u64 {
-    total_sec / 300 * 10
-}
-
-/// (segundos já feitos no bloco de 5 min, segundos que faltam)
-pub fn next_block(watched_sec: u64) -> (u64, u64) {
-    let done = watched_sec % 300;
-    (done, 300 - done)
-}
-
-pub fn next_block_text(watched_sec: u64) -> String {
-    let rem = next_block(watched_sec).1;
-    format!("faltam {}:{:02}", rem / 60, rem % 60)
+/// "HH:MM · faltam M:SS" até a próxima marca de 5 min do relógio (quando o RubinOT paga).
+pub fn next_mark_text(now: f64) -> String {
+    let mark = COIN_MARK as u64;
+    let rem = mark - (now as u64 % mark);
+    format!("{} · faltam {}:{:02}", clock_hm(now + rem as f64, now), rem / 60, rem % 60)
 }
 
 fn display(s: &Snapshot) -> String {
@@ -113,8 +105,8 @@ pub fn painel_stats(snaps: &[Snapshot], paused: bool, now: f64) -> [(String, Str
     };
     let total: u64 = snaps.iter().map(|s| s.total_at(now)).sum();
     let time = (if snaps.is_empty() { "—".into() } else { fmt_dur(total) }, "desde que o app abriu".into());
-    let coins: u64 = snaps.iter().map(|s| live_coins(s.total_at(now))).sum();
-    [watch, time, (thousands(coins as i64), "10 a cada 5 min".into())]
+    let coins: u32 = snaps.iter().map(|s| s.coins_at(now)).sum();
+    [watch, time, (thousands(coins as i64), "10 por marca de 5 min do relógio".into())]
 }
 
 pub const PAINEL_COLS: &[(&str, i32)] = &[
@@ -126,7 +118,7 @@ pub const PAINEL_COLS: &[(&str, i32)] = &[
     ("Modo", 115),
     ("Chat", 95),
     ("Assistindo há", 85),
-    ("Próx. 5 min", 80),
+    ("Próx. moeda", 135),
     ("Estado", 95),
 ];
 
@@ -175,7 +167,7 @@ pub fn painel_row(s: &Snapshot, boosts: &HashMap<String, f64>, st: &Settings, no
         mode.into(),
         chat.into(),
         fmt_dur(s.watched_at(now)),
-        next_block_text(s.watched_at(now)),
+        next_mark_text(now),
         pill.into(),
     ]
 }
@@ -265,11 +257,10 @@ mod tests {
     }
 
     #[test]
-    fn coins_and_block() {
-        assert_eq!(live_coins(299), 0);
-        assert_eq!(live_coins(600), 20);
-        assert_eq!(next_block(320), (20, 280));
-        assert_eq!(next_block_text(320), "faltam 4:40");
+    fn next_mark_counts_down_to_clock() {
+        assert!(next_mark_text(300_020.0).ends_with(" · faltam 4:40"), "{}", next_mark_text(300_020.0));
+        assert!(next_mark_text(300_299.0).ends_with("faltam 0:01"));
+        assert!(next_mark_text(300_000.0).ends_with("faltam 5:00"));
     }
 
     #[test]
@@ -301,6 +292,7 @@ mod tests {
     fn painel_stats_values() {
         let mut a = snap("a", Some("b"));
         a.total_sec = 890;
+        a.coin_marks = 3;
         a.live_since = Some(50.0);
         let st = painel_stats(&[a], false, 60.0);
         assert_eq!(st.len(), 3);
@@ -324,7 +316,7 @@ mod tests {
         assert_eq!(r[5], "MODO LEVE");
         assert_eq!(r[6], "CHAT ✓");
         assert_eq!(r[7], "5 min");
-        assert_eq!(r[8], "faltam 4:40");
+        assert!(r[8].ends_with("faltam 3:00"), "{}", r[8]);
         assert_eq!(r[9], "● AO VIVO");
         let mut b = HashMap::new();
         b.insert("b".to_string(), 1.0);

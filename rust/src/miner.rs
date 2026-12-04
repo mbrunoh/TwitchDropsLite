@@ -11,6 +11,15 @@ const WATCH_INTERVAL: f64 = 20.0;
 const POINTS_INTERVAL: f64 = 90.0;
 const SPADE_INTERVAL: f64 = 60.0;
 const VALIDATE_INTERVAL: f64 = 3600.0;
+/// O RubinOT paga as Live Coins nas marcas de 5 min do relógio (:00, :05, :10…). Como todo fuso
+/// horário é múltiplo de 15 min, essas marcas são os múltiplos de 300 s do horário Unix.
+pub const COIN_MARK: f64 = 300.0;
+const COINS_PER_MARK: u32 = 10;
+
+/// Quantas marcas de 5 min do relógio caem em (a, b].
+fn marks_between(a: f64, b: f64) -> u32 {
+    ((b / COIN_MARK).floor() - (a / COIN_MARK).floor()).max(0.0) as u32
+}
 
 fn words(s: &str) -> Vec<String> {
     s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
@@ -82,6 +91,8 @@ pub struct Snapshot {
     pub total_sec: u64,
     /// Instante do último tick bom; a GUI soma o tempo desde ele (até 20 s) para o contador andar a cada segundo.
     pub live_since: Option<f64>,
+    /// Marcas de 5 min do relógio que passaram com a conta assistindo.
+    pub coin_marks: u32,
     pub paused: bool,
     pub chat: &'static str,
     pub channels: HashMap<String, StreamInfo>,
@@ -98,6 +109,11 @@ impl Snapshot {
     pub fn total_at(&self, now: f64) -> u64 {
         self.total_sec + self.since(now)
     }
+    /// Estimativa de Live Coins: 10 por marca de 5 min do relógio assistida.
+    pub fn coins_at(&self, now: f64) -> u32 {
+        let extra = self.live_since.map(|t| marks_between(t, now.min(t + WATCH_INTERVAL))).unwrap_or(0);
+        (self.coin_marks + extra) * COINS_PER_MARK
+    }
 }
 
 pub(crate) struct Sess {
@@ -109,11 +125,13 @@ pub(crate) struct Sess {
 }
 
 impl Sess {
-    /// Soma o tempo desde o último tick bom (no máximo um intervalo) e devolve quanto somou.
-    fn advance(&mut self, now: f64) -> f64 {
-        let dt = self.last_ok.map(|t| (now - t).clamp(0.0, WATCH_INTERVAL)).unwrap_or(0.0);
+    /// Soma o tempo desde o último tick bom (no máximo um intervalo) e devolve
+    /// (segundos somados, marcas de 5 min do relógio que caíram nesse trecho).
+    fn advance(&mut self, now: f64) -> (f64, u32) {
+        let Some(t) = self.last_ok else { return (0.0, 0) };
+        let dt = (now - t).clamp(0.0, WATCH_INTERVAL);
         self.watched += dt;
-        dt
+        (dt, marks_between(t, t + dt))
     }
 }
 
@@ -144,6 +162,7 @@ pub struct Miner {
     pub(crate) current: Option<String>,
     pub(crate) sess: Option<Sess>,
     total_watched: f64,
+    coin_marks: u32,
     state: String,
     state_text: String,
     t: Timers,
@@ -170,6 +189,7 @@ impl Miner {
             current: None,
             sess: None,
             total_watched: 0.0,
+            coin_marks: 0,
             state: "iniciando".into(),
             state_text: "Iniciando…".into(),
             t: Timers::default(),
@@ -190,6 +210,7 @@ impl Miner {
             watched_sec: s.map(|s| s.watched as u64).unwrap_or(0),
             total_sec: self.total_watched as u64,
             live_since: s.and_then(|s| s.last_ok),
+            coin_marks: self.coin_marks,
             paused: self.paused.load(Ordering::Relaxed),
             chat: self.chat_state(),
             channels: self.channels.clone(),
@@ -297,7 +318,9 @@ impl Miner {
         }
         if self.paused.load(Ordering::Relaxed) {
             if let Some(s) = self.sess.as_mut() {
-                self.total_watched += s.advance(now);
+                let (dt, marks) = s.advance(now);
+                self.total_watched += dt;
+                self.coin_marks += marks;
                 s.last_ok = None;
             }
             self.set_state("pausado", "Pausado");
@@ -522,7 +545,9 @@ impl Miner {
                 self.select_channel();
             }
             Tick::Ok => {
-                self.total_watched += sess.advance(now);
+                let (dt, marks) = sess.advance(now);
+                self.total_watched += dt;
+                self.coin_marks += marks;
                 sess.last_ok = Some(now);
             }
             Tick::Erro => {}
@@ -852,6 +877,23 @@ mod tests {
         assert_eq!((s.watched_at(now), s.total_at(now)), (45, 45));
         assert_eq!(s.watched_at(now + 7.0), 52);
         assert_eq!(s.watched_at(now + 60.0), 60, "sem tick novo, no máximo 20 s além do último");
+    }
+
+    #[test]
+    fn coins_follow_clock_marks() {
+        // relógio começa em 1_000_000 (resto 100 em 300): a primeira marca de 5 min é em +200 s
+        let mut h = make(&["b"]);
+        h.run_for(199);
+        let now = *h.clock.lock().unwrap();
+        let s = h.m.snapshot();
+        assert_eq!(s.coins_at(now), 0);
+        assert_eq!(s.coins_at(now + 1.0), 10, "a marca já conta na tela antes do próximo tick");
+        h.run_for(30);
+        let now = *h.clock.lock().unwrap();
+        assert_eq!(h.m.snapshot().coins_at(now), 10);
+        h.run_for(300);
+        let now = *h.clock.lock().unwrap();
+        assert_eq!(h.m.snapshot().coins_at(now), 20);
     }
 
     #[test]
