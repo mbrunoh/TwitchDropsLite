@@ -63,10 +63,7 @@ pub fn tray_title(snaps: &[Snapshot], paused: bool) -> String {
         let parts: Vec<String> = snaps
             .iter()
             .map(|s| match &s.channel {
-                Some(ch) => {
-                    let prog = s.drop.as_ref().filter(|d| d.req > 0).map(|d| format!(" {}/{}m", d.cur, d.req)).unwrap_or_default();
-                    format!("{}: {ch}{prog}", s.login)
-                }
+                Some(ch) => format!("{}: {ch}", s.login),
                 None => format!("{}: ocioso", s.login),
             })
             .collect();
@@ -137,7 +134,6 @@ pub const PAINEL_COLS: &[(&str, i32)] = &[
     ("Chat", 95),
     ("Assistindo há", 85),
     ("Próx. 5 min", 80),
-    ("Drop", 110),
     ("Estado", 95),
 ];
 
@@ -177,7 +173,6 @@ pub fn painel_row(s: &Snapshot, boosts: &HashMap<String, f64>, use_title: bool) 
         _ => "CHAT —",
     };
     let mode = if s.mode == "reserva" { "MODO RESERVA 160p" } else { "MODO LEVE" };
-    let drop = s.drop.as_ref().filter(|d| d.req > 0).map(|d| format!("{}/{} min", d.cur, d.req)).unwrap_or_default();
     vec![
         s.login.clone(),
         display(s),
@@ -188,7 +183,6 @@ pub fn painel_row(s: &Snapshot, boosts: &HashMap<String, f64>, use_title: bool) 
         chat.into(),
         fmt_dur(s.watched_sec),
         next_block_text(s.watched_sec),
-        drop,
         pill.into(),
     ]
 }
@@ -236,7 +230,7 @@ pub fn channel_status(ch: &str, snaps: &[Snapshot], settings: &crate::config::Se
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::miner::{DropView, Snapshot};
+    use crate::miner::Snapshot;
     use crate::twitch::StreamInfo;
     use std::collections::HashMap;
 
@@ -288,10 +282,9 @@ mod tests {
     #[test]
     fn tray_title_texts() {
         assert_eq!(tray_title(&[], true), "Twitch Drops Lite — pausado");
-        let mut s = snap("conta", Some("b"));
-        s.drop = Some(DropView { id: "d".into(), name: "x".into(), game: "g".into(), cur: 5, req: 60 });
-        let t = tray_title(&[s, snap("outra", None)], false);
-        assert!(t.contains("conta: b 5/60m"), "{t}");
+        let t = tray_title(&[snap("conta", Some("b")), snap("outra", None)], false);
+        assert!(t.contains("conta: b
+"), "{t}");
         assert!(t.contains("outra: ocioso"), "{t}");
         let many: Vec<Snapshot> = (0..20).map(|i| snap(&format!("conta_longa_{i}"), Some("canal_bem_longo"))).collect();
         assert_eq!(tray_title(&many, false).chars().count(), 127);
@@ -338,28 +331,24 @@ mod tests {
         assert_eq!(r[6], "CHAT ✓");
         assert_eq!(r[7], "5 min");
         assert_eq!(r[8], "faltam 4:40");
-        assert_eq!(r[10], "● AO VIVO");
+        assert_eq!(r[9], "● AO VIVO");
         let mut b = HashMap::new();
         b.insert("b".to_string(), 1.0);
         assert_eq!(painel_row(&s, &b, true)[4], "⚡ BOOST MANUAL");
         let idle = painel_row(&snap("x", None), &boosts, true);
         assert_eq!(idle[1], "Nada para assistir agora");
-        assert_eq!(idle[10], "AGUARDANDO");
+        assert_eq!(idle[9], "AGUARDANDO");
     }
 
     fn settings(filter: &str) -> crate::config::Settings {
         crate::config::Settings {
             autostart: true,
-            auto_claim_drops: true,
             auto_claim_points: true,
-            fallback_after_min: 10.0,
-            skip_after_min: 20.0,
             skip_hours: 4.0,
             check_online_sec: 60.0,
             join_chat: true,
             title_filter: filter.into(),
             watch_mode: "leve".into(),
-            stall_skip: false,
             hide_tip: false,
             title_boost: true,
             boost_hours: 3.0,

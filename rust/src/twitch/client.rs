@@ -405,27 +405,6 @@ impl Api for TwitchClient {
             .is_ok_and(|r| matches!(r.status().as_u16(), 200 | 204))
     }
 
-    fn current_drop(&mut self, channel_id: &str) -> Result<Option<CurrentDrop>, TwitchError> {
-        let resp = self.op("CurrentDrop", json!({"channelID": channel_id, "channelLogin": ""}))?;
-        Ok(parse_current_drop(&resp))
-    }
-
-    fn inventory(&mut self) -> Result<Vec<Campaign>, TwitchError> {
-        let resp = self.op("Inventory", json!({"fetchRewardCampaigns": false}))?;
-        Ok(parse_inventory(&resp))
-    }
-
-    fn claim_drop(&mut self, instance_id: &str) -> Result<bool, TwitchError> {
-        let resp = self.op("ClaimDrop", json!({"input": {"dropInstanceID": instance_id}}))?;
-        let Some(res) = obj(obj(Some(&resp), "data"), "claimDropRewards").filter(|r| r.as_object().is_some_and(|o| !o.is_empty())) else {
-            return Ok(false);
-        };
-        Ok(match obj(Some(res), "status") {
-            None => true,
-            Some(s) => matches!(s.as_str(), Some("ELIGIBLE_FOR_ALL" | "DROP_INSTANCE_ALREADY_CLAIMED")),
-        })
-    }
-
     fn points_context(&mut self, login: &str) -> Result<PointsCtx, TwitchError> {
         let resp = self.op("ChannelPointsContext", json!({"channelLogin": login}))?;
         Ok(parse_points(&resp))

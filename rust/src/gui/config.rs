@@ -8,20 +8,16 @@ use std::sync::Arc;
 use winsafe::{co, gui, prelude::*};
 
 /// (chave, texto) das caixas de seleção.
-const CHECKS: [(&str, &str); 6] = [
+const CHECKS: [(&str, &str); 4] = [
     ("autostart", "Iniciar junto com o Windows (abre direto na bandeja)"),
     ("auto_claim_points", "Resgatar baú de pontos do canal"),
     ("join_chat", "Entrar no chat do canal (só leitura, nunca envia mensagens)"),
     ("title_boost", "Priorizar lives com 2x/3x no título"),
-    ("auto_claim_drops", "Resgatar drops oficiais da Twitch automaticamente"),
-    ("stall_skip", "Pular canal sem progresso de drop (deixe desligado para o RubinOT)"),
 ];
 
 /// (chave, texto, mínimo, máximo, unidade) dos campos numéricos — limites iguais ao gui.py.
-const NUMS: [(&str, &str, i64, i64, &str); 4] = [
+const NUMS: [(&str, &str, i64, i64, &str); 2] = [
     ("boost_hours", "Duração do boost manual (⚡)", 1, 24, "h"),
-    ("fallback_after_min", "Ativar modo reserva após (sem progresso de drop)", 3, 120, "min"),
-    ("skip_after_min", "Pular canal após (sem progresso de drop)", 5, 600, "min"),
     ("skip_hours", "Tempo que o canal fica pulado", 1, 72, "h"),
 ];
 
@@ -30,17 +26,13 @@ fn check_value(st: &Settings, key: &str) -> bool {
         "autostart" => st.autostart,
         "auto_claim_points" => st.auto_claim_points,
         "join_chat" => st.join_chat,
-        "title_boost" => st.title_boost,
-        "auto_claim_drops" => st.auto_claim_drops,
-        _ => st.stall_skip,
+        _ => st.title_boost,
     }
 }
 
 fn num_value(st: &Settings, key: &str) -> f64 {
     match key {
         "boost_hours" => st.boost_hours,
-        "fallback_after_min" => st.fallback_after_min,
-        "skip_after_min" => st.skip_after_min,
         _ => st.skip_hours,
     }
 }
@@ -80,7 +72,7 @@ impl Ajustes {
                 })
             })
             .collect();
-        let y0 = 180;
+        let y0 = 12 + CHECKS.len() as i32 * 26 + 12;
         label(&page, "Filtro de título (o RubinOT exige \"!rubinot\"; vazio = qualquer live):", 14, y0 + 4, 430);
         let filter = gui::Edit::new(&page, gui::EditOpts { text: &st.title_filter, position: gui::dpi(450, y0), width: gui::dpi_x(170), height: gui::dpi_y(24), ..Default::default() });
         let nums = NUMS
@@ -100,7 +92,7 @@ impl Ajustes {
                 })
             })
             .collect();
-        let ym = y0 + 34 + 4 * 32 + 6;
+        let ym = y0 + 34 + NUMS.len() as i32 * 32 + 6;
         label(&page, "Modo de visualização:", 14, ym + 2, 160);
         let reserva = st.watch_mode == "reserva";
         let mode = gui::RadioGroup::new(&page, &[

@@ -18,9 +18,6 @@ pub const RAW_STREAM_QUERY: &str = "query($channel:String!){user(login:$channel)
 pub const DEFAULT_OPS: &[(&str, &str, &str)] = &[
     ("StreamInfo", "VideoPlayerStreamInfoOverlayChannel", "198492e0857f6aedead9665c81c5a06d67b25b58034649687124083ff288597d"),
     ("PlaybackAccessToken", "PlaybackAccessToken", "ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9"),
-    ("CurrentDrop", "DropCurrentSessionContext", "4d06b702d25d652afb9ef835d2a550031f1cf762b193523a92166f40ea3d142b"),
-    ("Inventory", "Inventory", "8337eb8541b314040b0edde0c09c5c7a2783ba1960aa9edfbf3bac16d0fec404"),
-    ("ClaimDrop", "DropsPage_ClaimDropRewards", "a455deea71bdc9015b78eb49f4acfbce8baa7ccbedd28e549bb025bd0f751930"),
     ("ChannelPointsContext", "ChannelPointsContext", "374314de591e69925fce3ddc2bcf085796f56ebb8cad67a0daa3165c03adc345"),
     ("ClaimCommunityPoints", "ClaimCommunityPoints", "46aaeebe02c99afdf4fc97c7c0cba964124bf6b0af229395f1f6d1feed05b3d0"),
 ];
@@ -52,33 +49,6 @@ pub struct StreamInfo {
     pub game: String,
     pub game_id: String,
     pub title: String,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct CurrentDrop {
-    pub drop_id: String,
-    pub channel_id: String,
-    pub game: String,
-    pub cur: i64,
-    pub req: i64,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct DropInfo {
-    pub id: String,
-    pub name: String,
-    pub cur: i64,
-    pub req: i64,
-    pub claimed: bool,
-    pub instance_id: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Campaign {
-    pub id: String,
-    pub name: String,
-    pub game: String,
-    pub drops: Vec<DropInfo>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -121,9 +91,6 @@ pub trait Api: Send {
     /// Erros da Twitch (GQL/401) sobem como no Python; falha de rede no HLS vira `Tick::Erro`.
     fn watch_tick(&mut self, s: &mut WatchSession, full: bool) -> Result<Tick, TwitchError>;
     fn minute_watched(&mut self, info: &StreamInfo) -> bool;
-    fn current_drop(&mut self, channel_id: &str) -> Result<Option<CurrentDrop>, TwitchError>;
-    fn inventory(&mut self) -> Result<Vec<Campaign>, TwitchError>;
-    fn claim_drop(&mut self, instance_id: &str) -> Result<bool, TwitchError>;
     fn points_context(&mut self, login: &str) -> Result<PointsCtx, TwitchError>;
     fn claim_points(&mut self, channel_id: &str, claim_id: &str) -> Result<bool, TwitchError>;
     fn team_members(&mut self, team: &str) -> Result<Vec<String>, TwitchError>;
@@ -143,10 +110,6 @@ fn sval(v: Option<&Value>) -> String {
 /// `x.get(k)` tratando null como ausente (o `or {}` do Python).
 fn obj<'a>(v: Option<&'a Value>, k: &str) -> Option<&'a Value> {
     v.and_then(|x| x.get(k)).filter(|x| !x.is_null())
-}
-
-fn int(v: Option<&Value>) -> i64 {
-    v.and_then(|x| x.as_i64().or_else(|| x.as_f64().map(|f| f as i64))).unwrap_or(0)
 }
 
 fn nonempty(s: String) -> Option<String> {
@@ -290,60 +253,6 @@ pub fn check_gql(data: &Value) -> Result<GqlCheck, TwitchError> {
     Ok(if retry { GqlCheck::Retry } else { GqlCheck::Ok })
 }
 
-pub fn parse_current_drop(resp: &Value) -> Option<CurrentDrop> {
-    let cur = obj(obj(obj(Some(resp), "data"), "currentUser"), "dropCurrentSession")?;
-    if cur.as_object().is_some_and(|o| o.is_empty()) {
-        return None;
-    }
-    let game = obj(Some(cur), "game");
-    Some(CurrentDrop {
-        drop_id: sval(cur.get("dropID")),
-        channel_id: sval(obj(obj(Some(cur), "channel"), "id")),
-        game: nonempty(sval(obj(game, "displayName"))).unwrap_or_else(|| sval(obj(game, "name"))),
-        cur: int(cur.get("currentMinutesWatched")),
-        req: int(cur.get("requiredMinutesWatched")),
-    })
-}
-
-pub fn parse_inventory(resp: &Value) -> Vec<Campaign> {
-    let inv = obj(obj(obj(Some(resp), "data"), "currentUser"), "inventory");
-    let camps = obj(inv, "dropCampaignsInProgress").and_then(Value::as_array);
-    camps
-        .into_iter()
-        .flatten()
-        .map(|c| {
-            let game = obj(Some(c), "game");
-            let drops = obj(Some(c), "timeBasedDrops").and_then(Value::as_array).into_iter().flatten().map(|d| {
-                let me = obj(Some(d), "self");
-                let rewards: Vec<String> = obj(Some(d), "benefitEdges")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .map(|e| sval(obj(obj(Some(e), "benefit"), "name")))
-                    .collect();
-                let rewards = rewards.join(", ");
-                let rewards = rewards.trim_matches(|ch| ch == ',' || ch == ' ').to_string();
-                let req = int(d.get("requiredMinutesWatched"));
-                let claimed = obj(me, "isClaimed").and_then(Value::as_bool).unwrap_or(false);
-                DropInfo {
-                    id: sval(d.get("id")),
-                    name: nonempty(rewards).or_else(|| nonempty(sval(d.get("name")))).unwrap_or("Drop".into()),
-                    cur: if claimed { req } else { int(obj(me, "currentMinutesWatched")) },
-                    req,
-                    claimed,
-                    instance_id: nonempty(sval(obj(me, "dropInstanceID"))),
-                }
-            });
-            Campaign {
-                id: sval(c.get("id")),
-                name: sval(c.get("name")),
-                game: nonempty(sval(obj(game, "displayName"))).unwrap_or_else(|| sval(obj(game, "name"))),
-                drops: drops.collect(),
-            }
-        })
-        .collect()
-}
-
 pub fn parse_points(resp: &Value) -> PointsCtx {
     let cp = resp.get("data").and_then(|d| find_key(d, "communityPoints"));
     PointsCtx {
@@ -460,39 +369,6 @@ https://x/audio_only.m3u8
     }
 
     #[test]
-    fn inventory_claimed_counts_full() {
-        let resp = json!({"data": {"currentUser": {"inventory": {"dropCampaignsInProgress": [
-            {"id": "camp", "name": "C", "game": {"name": "jogo", "displayName": "Jogo"}, "timeBasedDrops": [
-                {"id": "d1", "name": "x", "requiredMinutesWatched": 60,
-                 "self": {"isClaimed": true, "currentMinutesWatched": 3, "dropInstanceID": "inst"},
-                 "benefitEdges": [{"benefit": {"name": "Skin"}}, {"benefit": {"name": "Moldura"}}]},
-                {"id": "d2", "name": "Outra", "requiredMinutesWatched": 30, "self": {"currentMinutesWatched": 10}}
-            ]}
-        ]}}}});
-        let inv = parse_inventory(&resp);
-        assert_eq!(inv.len(), 1);
-        assert_eq!(inv[0].game, "Jogo");
-        let d1 = &inv[0].drops[0];
-        assert!(d1.claimed);
-        assert_eq!((d1.cur, d1.req), (60, 60));
-        assert_eq!(d1.name, "Skin, Moldura");
-        assert_eq!(d1.instance_id.as_deref(), Some("inst"));
-        let d2 = &inv[0].drops[1];
-        assert_eq!((d2.name.as_str(), d2.cur, d2.req, d2.claimed), ("Outra", 10, 30, false));
-        assert_eq!(d2.instance_id, None);
-        assert!(parse_inventory(&json!({"data": null})).is_empty());
-    }
-
-    #[test]
-    fn current_drop_parses() {
-        let resp = json!({"data": {"currentUser": {"dropCurrentSession": {"dropID": "d1",
-            "channel": {"id": 5}, "game": {"displayName": "Jogo"}, "currentMinutesWatched": 7, "requiredMinutesWatched": 60}}}});
-        let cd = parse_current_drop(&resp).unwrap();
-        assert_eq!(cd, CurrentDrop { drop_id: "d1".into(), channel_id: "5".into(), game: "Jogo".into(), cur: 7, req: 60 });
-        assert_eq!(parse_current_drop(&json!({"data": {"currentUser": {"dropCurrentSession": null}}})), None);
-    }
-
-    #[test]
     fn points_find_key() {
         let resp = json!({"data": {"community": {"channel": {"self": {"communityPoints": {"balance": 1234, "availableClaim": {"id": "bau"}}}}}}});
         assert_eq!(parse_points(&resp), PointsCtx { balance: Some(1234), claim_id: Some("bau".into()) });
@@ -530,17 +406,17 @@ https://x/audio_only.m3u8
     fn hash_override_only_valid() {
         let good = "f".repeat(64);
         let mut ov = HashMap::new();
-        ov.insert("Inventory".to_string(), good.clone());
-        ov.insert("ClaimDrop".to_string(), "curto".to_string());
+        ov.insert("StreamInfo".to_string(), good.clone());
+        ov.insert("ClaimCommunityPoints".to_string(), "curto".to_string());
         ov.insert("Inexistente".to_string(), "e".repeat(64));
         let c = TwitchClient::new("tok", "dev", "42", &ov);
-        let inv = c.op_payload("Inventory", json!({"a": 1}));
-        assert_eq!(inv["operationName"], "Inventory");
+        let inv = c.op_payload("StreamInfo", json!({"a": 1}));
+        assert_eq!(inv["operationName"], "VideoPlayerStreamInfoOverlayChannel");
         assert_eq!(inv["extensions"]["persistedQuery"]["sha256Hash"], json!(good));
         assert_eq!(inv["extensions"]["persistedQuery"]["version"], 1);
         assert_eq!(inv["variables"]["a"], 1);
-        let cd = c.op_payload("ClaimDrop", json!({}));
-        assert_eq!(cd["extensions"]["persistedQuery"]["sha256Hash"], "a455deea71bdc9015b78eb49f4acfbce8baa7ccbedd28e549bb025bd0f751930");
+        let cd = c.op_payload("ClaimCommunityPoints", json!({}));
+        assert_eq!(cd["extensions"]["persistedQuery"]["sha256Hash"], "46aaeebe02c99afdf4fc97c7c0cba964124bf6b0af229395f1f6d1feed05b3d0");
     }
 
     #[test]

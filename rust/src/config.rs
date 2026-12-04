@@ -14,16 +14,12 @@ pub const APP_VERSION: &str = "2.0.0";
 fn default_settings() -> Value {
     json!({
         "autostart": true,
-        "auto_claim_drops": true,
         "auto_claim_points": true,
-        "fallback_after_min": 12,
-        "skip_after_min": 30,
         "skip_hours": 4,
         "check_online_sec": 60,
         "join_chat": true,
         "title_filter": "!rubinot",
         "watch_mode": "leve",
-        "stall_skip": false,
         "hide_tip": false,
         "title_boost": true,
         "boost_hours": 3,
@@ -134,16 +130,12 @@ pub fn decrypt(value: Option<&str>) -> Option<String> {
 #[derive(Clone, Debug)]
 pub struct Settings {
     pub autostart: bool,
-    pub auto_claim_drops: bool,
     pub auto_claim_points: bool,
-    pub fallback_after_min: f64,
-    pub skip_after_min: f64,
     pub skip_hours: f64,
     pub check_online_sec: f64,
     pub join_chat: bool,
     pub title_filter: String,
     pub watch_mode: String,
-    pub stall_skip: bool,
     pub hide_tip: bool,
     pub title_boost: bool,
     pub boost_hours: f64,
@@ -158,16 +150,12 @@ impl Settings {
         let s = |k: &str| get(k).as_str().map(str::to_string).unwrap_or_default();
         Settings {
             autostart: b("autostart"),
-            auto_claim_drops: b("auto_claim_drops"),
             auto_claim_points: b("auto_claim_points"),
-            fallback_after_min: f("fallback_after_min"),
-            skip_after_min: f("skip_after_min"),
             skip_hours: f("skip_hours"),
             check_online_sec: f("check_online_sec"),
             join_chat: b("join_chat"),
             title_filter: s("title_filter"),
             watch_mode: s("watch_mode"),
-            stall_skip: b("stall_skip"),
             hide_tip: b("hide_tip"),
             title_boost: b("title_boost"),
             boost_hours: f("boost_hours"),
@@ -478,7 +466,7 @@ mod tests {
         assert_eq!(s.title_filter, "!rubinot");
         assert_eq!(s.watch_mode, "leve");
         assert_eq!(s.check_online_sec, 60.0);
-        assert!(s.autostart && s.join_chat && s.title_boost && !s.stall_skip);
+        assert!(s.autostart && s.join_chat && s.title_boost);
         assert!(c.channels().is_empty());
     }
 
