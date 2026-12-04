@@ -35,11 +35,10 @@ pub fn thousands(n: i64) -> String {
     if n < 0 { format!("-{out}") } else { out }
 }
 
-/// "HH:MM · faltam M:SS" até a próxima marca de 5 min do relógio (quando o RubinOT paga).
-pub fn next_mark_text(now: f64) -> String {
+/// Segundos até a próxima marca de 5 min do relógio (quando o RubinOT paga a Live Coin).
+pub fn next_mark_in(now: f64) -> u64 {
     let mark = COIN_MARK as u64;
-    let rem = mark - (now as u64 % mark);
-    format!("{} · faltam {}:{:02}", clock_hm(now + rem as f64, now), rem / 60, rem % 60)
+    mark - (now as u64 % mark)
 }
 
 fn display(s: &Snapshot) -> String {
@@ -112,7 +111,7 @@ pub fn painel_stats(snaps: &[Snapshot], paused: bool, now: f64) -> [(String, Str
 pub const PAINEL_COLS: &[(&str, i32)] = &[
     ("Conta", 90),
     ("Canal", 110),
-    ("Próx. moeda", 135),
+    ("Próx. Live Coin", 100),
     ("Jogo", 90),
     ("Título", 170),
     ("Boost", 100),
@@ -161,7 +160,7 @@ pub fn painel_row(s: &Snapshot, boosts: &HashMap<String, f64>, st: &Settings, no
     vec![
         s.login.clone(),
         display(s),
-        next_mark_text(now),
+        clock_hm(now + next_mark_in(now) as f64, now),
         info.game.clone(),
         short(&info.title, 90),
         boost,
@@ -257,10 +256,10 @@ mod tests {
     }
 
     #[test]
-    fn next_mark_counts_down_to_clock() {
-        assert!(next_mark_text(300_020.0).ends_with(" · faltam 4:40"), "{}", next_mark_text(300_020.0));
-        assert!(next_mark_text(300_299.0).ends_with("faltam 0:01"));
-        assert!(next_mark_text(300_000.0).ends_with("faltam 5:00"));
+    fn next_mark_follows_clock() {
+        assert_eq!(next_mark_in(300_020.0), 280);
+        assert_eq!(next_mark_in(300_299.0), 1);
+        assert_eq!(next_mark_in(300_000.0), 300);
     }
 
     #[test]
@@ -312,7 +311,7 @@ mod tests {
         let r = painel_row(&s, &boosts, &st, 1020.0);
         assert_eq!(r[0], "conta");
         assert_eq!(r[1], "B");
-        assert!(r[2].ends_with("faltam 3:00"), "{}", r[2]);
+        assert_eq!(r[2], clock_hm(1200.0, 1020.0), "só o horário da próxima marca");
         assert_eq!(r[5], "POSSÍVEL 2X");
         assert_eq!(r[6], "MODO LEVE");
         assert_eq!(r[7], "CHAT ✓");
