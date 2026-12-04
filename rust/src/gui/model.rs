@@ -112,13 +112,13 @@ pub fn painel_stats(snaps: &[Snapshot], paused: bool, now: f64) -> [(String, Str
 pub const PAINEL_COLS: &[(&str, i32)] = &[
     ("Conta", 90),
     ("Canal", 110),
+    ("Próx. moeda", 135),
     ("Jogo", 90),
     ("Título", 170),
     ("Boost", 100),
     ("Modo", 115),
     ("Chat", 95),
     ("Assistindo há", 85),
-    ("Próx. moeda", 135),
     ("Estado", 95),
 ];
 
@@ -136,7 +136,7 @@ pub fn painel_row(s: &Snapshot, boosts: &HashMap<String, f64>, st: &Settings, no
     let Some(ch) = s.channel.as_ref().filter(|_| !s.paused) else {
         let head = if s.paused { "Pausado" } else { "Nada para assistir agora" };
         let detail = if s.paused { "Clique em Retomar na barra de status." } else { s.text.as_str() };
-        let mut r = vec![s.login.clone(), head.into(), String::new(), detail.into()];
+        let mut r = vec![s.login.clone(), head.into(), String::new(), String::new(), detail.into()];
         r.resize(PAINEL_COLS.len() - 1, String::new());
         r.push(pill.into());
         return r;
@@ -161,13 +161,13 @@ pub fn painel_row(s: &Snapshot, boosts: &HashMap<String, f64>, st: &Settings, no
     vec![
         s.login.clone(),
         display(s),
+        next_mark_text(now),
         info.game.clone(),
         short(&info.title, 90),
         boost,
         mode.into(),
         chat.into(),
         fmt_dur(s.watched_at(now)),
-        next_mark_text(now),
         pill.into(),
     ]
 }
@@ -312,17 +312,19 @@ mod tests {
         let r = painel_row(&s, &boosts, &st, 1020.0);
         assert_eq!(r[0], "conta");
         assert_eq!(r[1], "B");
-        assert_eq!(r[4], "POSSÍVEL 2X");
-        assert_eq!(r[5], "MODO LEVE");
-        assert_eq!(r[6], "CHAT ✓");
-        assert_eq!(r[7], "5 min");
-        assert!(r[8].ends_with("faltam 3:00"), "{}", r[8]);
+        assert!(r[2].ends_with("faltam 3:00"), "{}", r[2]);
+        assert_eq!(r[5], "POSSÍVEL 2X");
+        assert_eq!(r[6], "MODO LEVE");
+        assert_eq!(r[7], "CHAT ✓");
+        assert_eq!(r[8], "5 min");
         assert_eq!(r[9], "● AO VIVO");
         let mut b = HashMap::new();
         b.insert("b".to_string(), 1.0);
-        assert_eq!(painel_row(&s, &b, &st, 1020.0)[4], "⚡ BOOST MANUAL");
+        assert_eq!(painel_row(&s, &b, &st, 1020.0)[5], "⚡ BOOST MANUAL");
         let idle = painel_row(&snap("x", None), &boosts, &st, 0.0);
         assert_eq!(idle[1], "Nada para assistir agora");
+        assert_eq!(PAINEL_COLS[4].0, "Título");
+        assert_eq!(idle[4], "Nenhum canal da lista está online. Aguardando…");
         assert_eq!(idle[9], "AGUARDANDO");
     }
 
