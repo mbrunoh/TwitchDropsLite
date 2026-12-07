@@ -5,16 +5,14 @@ import logging
 import os
 import sys
 import time
-import tkinter as tk
 import webbrowser
 from tkinter import messagebox
 from typing import TYPE_CHECKING
 
 import customtkinter as ctk
 
-from config import APP_TITLE, APP_VERSION, data_dir, normalize_channel
-from miner import title_boost
-from twitch_api import LOGIN_URL
+from config import APP_TITLE, APP_VERSION, REQUIRED_TITLE, data_dir, normalize_channel
+from miner import keyword_boost, title_boost
 
 if TYPE_CHECKING:
     from main import App
@@ -248,7 +246,7 @@ class MainWindow:
             pass
         names = ctk.CTkFrame(brand, fg_color="transparent")
         names.pack(side="left", padx=(10, 0))
-        ctk.CTkLabel(names, text="Drops Lite", font=F(17, True), text_color=TEXT, height=20,
+        ctk.CTkLabel(names, text="RubinOT", font=F(17, True), text_color=TEXT, height=20,
                      anchor="w").pack(anchor="w")
         ctk.CTkLabel(names, text="farm de Live Coins", font=F(11), text_color=MUTED, height=16,
                      anchor="w").pack(anchor="w")
@@ -327,8 +325,9 @@ class MainWindow:
         ctk.CTkLabel(self.tip, text="Para as Live Coins contarem", font=F(13, True), text_color=TEXT,
                      anchor="w").grid(row=0, column=1, sticky="w", pady=(12, 0))
         ctk.CTkLabel(self.tip, anchor="w", justify="left", font=F(12), text_color=MUTED,
-                     text="Personagem online no jogo  ·  Twitch vinculada à conta do RubinOT  ·  "
-                          "\"!rubinot\" no título da live").grid(row=1, column=1, sticky="w", pady=(0, 12))
+                     text="Personagem online no jogo  ·  Twitch vinculada  ·  "
+                          f"{REQUIRED_TITLE} no título  ·  categoria Twitch: Tibia").grid(
+                              row=1, column=1, sticky="w", pady=(0, 12))
         ctk.CTkButton(self.tip, text="✕", width=30, height=30, corner_radius=8, fg_color="transparent",
                       hover_color=tint(AMBER, BG, 0.18), text_color=MUTED, font=F(13),
                       command=self._hide_tip).grid(row=0, column=2, rowspan=2, padx=10)
@@ -340,11 +339,11 @@ class MainWindow:
         stats.grid(row=2, column=0, sticky="we", pady=(16, 0), padx=(0, 16))
         self.stats = {}
         defs = (("watch", "ASSISTINDO", ACCENT), ("time", "TEMPO ASSISTIDO", SKY),
-                ("coins", "LIVE COINS (EST.)", AMBER), ("bonus", "BAÚS DE PONTOS", GREEN))
+                ("coins", "LIVE COINS (EST.)", AMBER))
         for i, (key, label, color) in enumerate(defs):
             stats.grid_columnconfigure(i, weight=1, uniform="s")
             c = card(stats)
-            c.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 6, 0 if i == 3 else 6))
+            c.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 6, 0 if i == len(defs) - 1 else 6))
             ctk.CTkFrame(c, height=3, width=34, corner_radius=2, fg_color=color).pack(anchor="w", padx=16, pady=(14, 0))
             ctk.CTkLabel(c, text=label, font=F(10, True), text_color=MUTED, anchor="w").pack(anchor="w", padx=16, pady=(8, 0))
             v = ctk.CTkLabel(c, text="—", font=F(22, True), text_color=TEXT, anchor="w")
@@ -399,9 +398,8 @@ class MainWindow:
         w["chips"] = chips
         w["chat"] = pill(chips, "", base=CARD2)
         w["mode"] = pill(chips, "", base=CARD2)
-        w["pts"] = pill(chips, "", base=CARD2)
         w["boostchip"] = pill(chips, "", base=CARD2)
-        for x in (w["chat"], w["mode"], w["pts"], w["boostchip"]):
+        for x in (w["chat"], w["mode"], w["boostchip"]):
             x.pack(side="left", padx=(0, 6))
         w["skip"] = ghost_button(inner, "Pular canal", lambda u=uid: self._skip(u), width=110)
         w["skip"].grid(row=0, column=1, rowspan=3, padx=16)
@@ -451,11 +449,6 @@ class MainWindow:
         v, sub = self.stats["coins"]
         setw(v, text=f"{sum((s['total_sec'] // 300) * 10 for s in snaps):,}".replace(",", "."))
         setw(sub, text="10 a cada 5 min")
-        v, sub = self.stats["bonus"]
-        setw(v, text=str(sum(s["bonus_claimed"] for s in snaps)))
-        pts = [s["points"] for s in snaps if isinstance(s["points"], int)]
-        setw(sub, text=f"saldo: {pts[0]:,} pts".replace(",", ".") if pts else "automático")
-
         for s in snaps:
             w = self._acc_card(s["user_id"], s["login"])
             state = s["state"]
@@ -479,11 +472,14 @@ class MainWindow:
                 set_pill(w["chat"], chat[0], chat[1], CARD2)
                 leve = s["mode"] != "reserva"
                 set_pill(w["mode"], "MODO LEVE" if leve else "MODO RESERVA 160p", SKY if leve else AMBER, CARD2)
-                pts_txt = f"{s['points']:,} PONTOS".replace(",", ".") if isinstance(s["points"], int) else "PONTOS —"
-                set_pill(w["pts"], pts_txt, ACCENT, CARD2)
+                keywords = self.app.config.settings.get("boost_keywords", "")
+                keyword = keyword_boost(info.get("title", ""), keywords)
                 tb = title_boost(info.get("title", "")) if self.app.config.settings.get("title_boost", True) else 0
                 if s["channel"] in self.app.config.boosts:
                     set_pill(w["boostchip"], "⚡ BOOST MANUAL", AMBER, CARD2)
+                    w["boostchip"].pack(side="left", padx=(0, 6))
+                elif keyword:
+                    set_pill(w["boostchip"], "BOOST (PALAVRA-CHAVE)", AMBER, CARD2)
                     w["boostchip"].pack(side="left", padx=(0, 6))
                 elif tb:
                     set_pill(w["boostchip"], f"POSSÍVEL {tb}X", AMBER, CARD2)
@@ -514,7 +510,7 @@ class MainWindow:
         p.pack(fill="both", expand=True, padx=28, pady=(24, 20))
         p.grid_columnconfigure(0, weight=1)
         p.grid_rowconfigure(3, weight=1)
-        page_header(p, "Canais", "A ordem é a prioridade: cada conta assiste o primeiro canal elegível da lista"
+        page_header(p, "Canais", "Só entram na fila lives em Tibia com !rubinot no título"
                     ).grid(row=0, column=0, sticky="we")
 
         bar = card(p)
@@ -524,8 +520,7 @@ class MainWindow:
         self.ch_entry.grid(row=0, column=0, sticky="we", padx=(14, 8), pady=14)
         self.ch_entry.bind("<Return>", lambda e: self._add_channel())
         accent_button(bar, "+  Adicionar", self._add_channel, width=120).grid(row=0, column=1, padx=(0, 8))
-        ghost_button(bar, "Importar time RubinOT", self._import_team, width=180).grid(row=0, column=2, padx=(0, 8))
-        ghost_button(bar, "Limpar pulos", self._clear_skips, width=120).grid(row=0, column=3, padx=(0, 14))
+        ghost_button(bar, "Limpar pulos", self._clear_skips, width=120).grid(row=0, column=2, padx=(0, 14))
 
         self.filter_lbl = ctk.CTkLabel(p, text="", font=F(12), text_color=MUTED, anchor="w")
         self.filter_lbl.grid(row=2, column=0, sticky="w", pady=(12, 6))
@@ -628,10 +623,6 @@ class MainWindow:
         self.ch_order = order
         self._regrid()
 
-    def _import_team(self):
-        self.toast("Buscando o time RubinOT na Twitch…", MUTED)
-        self.app.import_team("rubinot")
-
     def _toggle_boost(self, ch: str):
         on = ch not in self.app.config.boosts
         self.app.set_boost(ch, on)
@@ -678,9 +669,11 @@ class MainWindow:
         if self.app.config.channels != self.ch_order:
             self._sync_channel_rows()
         flt = (self.app.config.settings.get("title_filter") or "").strip()
-        setw(self.filter_lbl, text=(f"Filtro de título: só conta live com  \"{flt}\"  no título  ·  "
-                                    "⚡ = prioridade máxima  ·  arraste pelo ⋮⋮ para reordenar")
-             if flt else "Sem filtro de título  ·  ⚡ = prioridade máxima  ·  arraste pelo ⋮⋮ para reordenar")
+        requirements = [f"Twitch: Tibia", f"título: {REQUIRED_TITLE}"]
+        if flt and flt.casefold() != REQUIRED_TITLE:
+            requirements.append(f"filtro extra: {flt}")
+        setw(self.filter_lbl, text=(f"Requisitos: {' · '.join(requirements)}  ·  "
+                                    "⚡ = prioridade máxima  ·  arraste pelo ⋮⋮ para reordenar"))
         now = time.time()
         boosts = self.app.config.boosts
         use_title = self.app.config.settings.get("title_boost", True)
@@ -701,7 +694,12 @@ class MainWindow:
                 dot, sub = RED, "canal não encontrado"
             elif info.get("live"):
                 title = info.get("title") or ""
-                if flt and flt.lower() not in title.lower():
+                game = (info.get("game") or "").strip()
+                if game.casefold() != "tibia":
+                    dot, sub = AMBER, f"ao vivo em {game or 'categoria desconhecida'}, não em Tibia (ignorado)"
+                elif REQUIRED_TITLE not in title.casefold():
+                    dot, sub = AMBER, f"ao vivo, mas sem {REQUIRED_TITLE} no título (ignorado)"
+                elif flt and flt.casefold() != REQUIRED_TITLE and flt.casefold() not in title.casefold():
                     dot, sub = AMBER, f"ao vivo, mas sem \"{flt}\" no título (ignorado)"
                 else:
                     dot = GREEN
@@ -719,6 +717,8 @@ class MainWindow:
                 w["tag"].pack(side="left")
             else:
                 w["tag"].pack_forget()
+            keyword = keyword_boost((info or {}).get("title", ""),
+                                    self.app.config.settings.get("boost_keywords", ""))
             tb = title_boost((info or {}).get("title", "")) if use_title else 0
             if ch in boosts:
                 set_pill(w["tag2"], f"⚡ BOOST ATÉ {time.strftime('%H:%M', time.localtime(boosts[ch]))}", AMBER)
@@ -726,6 +726,10 @@ class MainWindow:
                     w["tag2"].pack(side="left", padx=(0, 6))
                 if not watching_by:
                     border = tint(AMBER, CARD, 0.40)
+            elif keyword and (info or {}).get("live"):
+                set_pill(w["tag2"], "BOOST (PALAVRA-CHAVE)", AMBER)
+                w["tag2"].pack(side="left", padx=(0, 6), before=w["tag"]) if w["tag"].winfo_manager() else \
+                    w["tag2"].pack(side="left", padx=(0, 6))
             elif tb and (info or {}).get("live"):
                 set_pill(w["tag2"], f"POSSÍVEL {tb}X (TÍTULO)", AMBER)
                 w["tag2"].pack(side="left", padx=(0, 6), before=w["tag"]) if w["tag"].winfo_manager() else \
@@ -822,67 +826,29 @@ class MainWindow:
             return
         w = ctk.CTkToplevel(self.root, fg_color=BG)
         self._login_win = w
-        w.title("Conectar conta da Twitch")
-        w.geometry("560x470")
+        w.title("Conectar conta")
+        w.geometry("500x250")
         w.resizable(False, False)
         w.transient(self.root)
         w.after(150, lambda: (w.lift(), w.focus_force()))
 
-        ctk.CTkLabel(w, text="Conectar conta da Twitch", font=F(20, True), text_color=TEXT).pack(anchor="w", padx=26, pady=(22, 2))
-        ctk.CTkLabel(w, text="O login acontece na página da própria Twitch. O app nunca vê sua senha.",
-                     font=F(12), text_color=MUTED).pack(anchor="w", padx=26)
-
-        c1 = card(w)
-        c1.pack(fill="x", padx=26, pady=(16, 0))
-        r = ctk.CTkFrame(c1, fg_color="transparent")
-        r.pack(fill="x", padx=18, pady=(14, 0))
-        ctk.CTkLabel(r, text="Janela de login", font=F(14, True), text_color=TEXT).pack(side="left")
-        pill(r, "RECOMENDADO", GREEN).pack(side="left", padx=8)
-        ctk.CTkLabel(c1, text="Abre uma janelinha da Twitch. Depois que você entrar, ela fecha sozinha.",
-                     font=F(12), text_color=MUTED, anchor="w").pack(anchor="w", padx=18)
-        self._login_btn = accent_button(c1, "Entrar com a Twitch", self._login_embedded, width=200)
-        self._login_btn.pack(anchor="w", padx=18, pady=(10, 16))
-
-        c2 = card(w)
-        c2.pack(fill="x", padx=26, pady=(12, 0))
-        ctk.CTkLabel(c2, text="Pelo seu navegador", font=F(14, True), text_color=TEXT).pack(anchor="w", padx=18, pady=(14, 0))
-        ctk.CTkLabel(c2, justify="left", anchor="w", font=F(12), text_color=MUTED, text=(
-            "1. Clique em \"Abrir no navegador\" e faça login.\n"
-            "2. Copie o endereço da página em que você cair (começa com\n"
-            "    https://www.twitch.tv/#access_token=...) e cole abaixo.")).pack(anchor="w", padx=18, pady=(2, 8))
-        ghost_button(c2, "Abrir no navegador", lambda: webbrowser.open(LOGIN_URL), width=170).pack(anchor="w", padx=18)
-        row = ctk.CTkFrame(c2, fg_color="transparent")
-        row.pack(fill="x", padx=18, pady=(10, 16))
-        row.grid_columnconfigure(0, weight=1)
-        self._paste_entry = entry(row, placeholder="https://www.twitch.tv/#access_token=...")
-        self._paste_entry.grid(row=0, column=0, sticky="we")
-        ghost_button(row, "Colar", self._paste, width=70).grid(row=0, column=1, padx=(8, 0))
-        self._confirm_btn = accent_button(row, "Confirmar", self._login_paste, width=100)
-        self._confirm_btn.grid(row=0, column=2, padx=(8, 0))
-
-        self._login_status = ctk.CTkLabel(w, text="", font=F(12), text_color=MUTED, wraplength=500, justify="left")
-        self._login_status.pack(anchor="w", padx=26, pady=(12, 0))
-
-    def _paste(self):
-        try:
-            text = self.root.clipboard_get()
-        except tk.TclError:
-            return
-        self._paste_entry.delete(0, "end")
-        self._paste_entry.insert(0, text.strip())
+        ctk.CTkLabel(w, text="Conectar conta", font=F(20, True), text_color=TEXT).pack(
+            anchor="w", padx=26, pady=(22, 2))
+        ctk.CTkLabel(w, text="Uma janela separada da Twitch será aberta para você entrar e autorizar.",
+                     font=F(12), text_color=MUTED, wraplength=440).pack(anchor="w", padx=26, pady=(0, 16))
+        self._login_status = ctk.CTkLabel(w, text="", font=F(12), text_color=MUTED,
+                                          wraplength=440, justify="left")
+        self._login_status.pack(anchor="w", padx=26, pady=(0, 12))
+        self._login_btn = accent_button(w, "Entrar com a Twitch", self._login_embedded, width=220)
+        self._login_btn.pack(anchor="w", padx=26, pady=(0, 20))
 
     def _set_login_busy(self, msg: str):
         self._login_status.configure(text=msg, text_color=MUTED)
         self._login_btn.configure(state="disabled")
-        self._confirm_btn.configure(state="disabled")
 
     def _login_embedded(self):
-        self._set_login_busy("Janela de login aberta. Entre com sua conta da Twitch…")
+        self._set_login_busy("Aguardando autorização na janela da Twitch…")
         self.app.login_embedded()
-
-    def _login_paste(self):
-        self._set_login_busy("Verificando…")
-        self.app.login_with_text(self._paste_entry.get())
 
     def _on_login_result(self, ok: bool, msg: str):
         w = self._login_win
@@ -895,7 +861,6 @@ class MainWindow:
         elif alive:
             self._login_status.configure(text=msg, text_color=RED)
             self._login_btn.configure(state="normal")
-            self._confirm_btn.configure(state="normal")
 
     # ================================================================== config
     def _build_config(self):
@@ -979,8 +944,8 @@ class MainWindow:
             e.bind("<Return>", save)
             e.bind("<FocusOut>", save)
             return e
-        row(lc, "Filtro de título", "Só assiste lives que tenham este texto no título (o RubinOT exige "
-            "\"!rubinot\").", filt)
+        row(lc, "Filtro adicional de título", f"{REQUIRED_TITLE} é obrigatório. Este campo adiciona outro "
+            "termo que também deve aparecer no título; deixe vazio para não adicionar filtro.", filt)
 
         def mode(parent):
             labels = {"leve": "Leve", "reserva": "Reserva 160p"}
@@ -992,22 +957,25 @@ class MainWindow:
                                              watch_mode="reserva" if v.startswith("Reserva") else "leve"))
             seg.set(labels.get(st.get("watch_mode", "leve"), "Leve"))
             return seg
-        row(lc, "Priorizar lives com 2x/3x no título", "Se o título tiver 2x, x2, 3x, dobro, boost..., o canal "
-            "passa na frente (não é confirmado pelo jogo).", sw("title_boost"))
+        row(lc, "Priorizar lives com 2x/3x no título", "Reconhece multiplicadores no título e prioriza o canal.",
+            sw("title_boost"))
+        def keywords(parent):
+            e = entry(parent, width=230, placeholder="ex.: boost, bônus, live coin")
+            e.insert(0, st.get("boost_keywords", ""))
+            save = lambda *_: self._save(boost_keywords=e.get().strip())  # noqa: E731
+            e.bind("<Return>", save)
+            e.bind("<FocusOut>", save)
+            return e
+        row(lc, "Palavras-chave para boost", "Separe por vírgula ou ponto e vírgula. Qualquer ocorrência no "
+            "título prioriza o canal.", keywords)
         row(lc, "Duração do boost manual", "Por quanto tempo um canal marcado com ⚡ fica com prioridade máxima.",
             num("boost_hours", 1, 24, "h"))
         row(lc, "Modo de visualização", "Leve: sem vídeo, quase zero de rede. Reserva: baixa a menor qualidade "
             "(~100 MB/h), como um player de verdade.", mode)
 
-        adv = section("Drops oficiais da Twitch", "Avançado: não afeta as Live Coins do RubinOT")
-        row(adv, "Resgatar drops automaticamente", "Resgata drops oficiais da Twitch quando completarem.",
-            sw("auto_claim_drops"))
-        row(adv, "Pular canal sem progresso de drop", "Usa o progresso do drop oficial para mudar de modo e "
-            "pular canais. Deixe desligado para o RubinOT.", sw("stall_skip"))
-
-        row(adv, "Ativar modo reserva após", "Minutos sem progresso de drop.", num("fallback_after_min", 3, 120, "min"))
-        row(adv, "Pular canal após", "Minutos sem progresso de drop.", num("skip_after_min", 5, 600, "min"))
-        row(adv, "Tempo que o canal fica pulado", "Depois disso ele volta para a fila.", num("skip_hours", 1, 72, "h"))
+        channels = section("Canais")
+        row(channels, "Tempo que o canal fica pulado", "Duração ao usar \"Pular canal\" no painel.",
+            num("skip_hours", 1, 72, "h"))
 
         foot = ctk.CTkFrame(p, fg_color="transparent")
         foot.grid(row=self._row_i, column=0, sticky="w", pady=(20, 10))

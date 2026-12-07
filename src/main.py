@@ -1,4 +1,4 @@
-"""Twitch Drops Lite — ponto de entrada."""
+"""RubinOT Live Coins — ponto de entrada."""
 from __future__ import annotations
 
 import logging
@@ -77,7 +77,7 @@ class App:
         for acc in self.config.accounts:
             if acc.get("enabled", True):
                 self.start_miner(acc["user_id"])
-        self.log.info("Twitch Drops Lite iniciado. %d conta(s), %d canal(is).",
+        self.log.info("RubinOT Live Coins iniciado. %d conta(s), %d canal(is).",
                       len(self.config.accounts), len(self.config.channels))
 
     # ------------------------------------------------------------ mineradores
@@ -118,33 +118,9 @@ class App:
         for m in self.miners.values():
             m.poke()
 
-    def import_team(self, team: str = "rubinot") -> None:
-        threading.Thread(target=self._import_team, args=(team,), daemon=True).start()
-
-    def _import_team(self, team: str) -> None:
-        client = next((m.client for m in self.miners.values() if m.client), None)
-        if client is None:
-            class _Anon(tw.TwitchClient):
-                def _headers(self):
-                    h = super()._headers()
-                    h.pop("Authorization", None)
-                    return h
-            client = _Anon("", "", "0")
-        try:
-            members = client.team_members(team)
-        except Exception as exc:
-            self.log.warning("Não consegui ler o time %s: %s", team, exc)
-            self.cmd.put(("toast", ("Não consegui ler o time da Twitch", "red")))
-            return
-        current = self.config.channels
-        new = [m for m in members if m not in current]
-        if new:
-            self.set_channels(current + new)
-        self.log.info("Time %s: %d membros, %d adicionados ao fim da lista.", team, len(members), len(new))
-        self.cmd.put(("toast", (f"{len(new)} canal(is) do time adicionados" if new
-                                else "Todos os canais do time já estão na lista", "green" if new else "muted")))
-
     def toggle_pause(self) -> None:
+        for m in self.miners.values():
+            m.commit_watch_time()
         if self.paused.is_set():
             self.paused.clear()
             self.log.info("Retomado.")
@@ -178,14 +154,11 @@ class App:
         self.stop_miner(uid)
         self.config.remove_account(uid)
 
-    def login_with_text(self, text: str) -> None:
-        threading.Thread(target=self._finish_login, args=(text,), daemon=True).start()
-
     def login_embedded(self) -> None:
         threading.Thread(target=self._embedded_login_thread, daemon=True).start()
 
     def _embedded_login_thread(self) -> None:
-        out = os.path.join(tempfile.gettempdir(), f"tdl_login_{os.getpid()}.txt")
+        out = os.path.join(tempfile.gettempdir(), f"rubinot_login_{os.getpid()}.txt")
         try:
             os.remove(out)
         except OSError:
@@ -198,8 +171,7 @@ class App:
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             subprocess.run(cmd, creationflags=flags, timeout=1800)
         except Exception as exc:
-            self.cmd.put(("login_result", (False, f"Não consegui abrir a janela de login ({exc}). "
-                                                  "Use a opção 2.")))
+            self.cmd.put(("login_result", (False, f"Não consegui abrir a janela de login ({exc}).")))
             return
         token = None
         try:
@@ -209,16 +181,14 @@ class App:
         except OSError:
             pass
         if not token:
-            self.cmd.put(("login_result", (False, "A janela de login foi fechada sem concluir. "
-                                                  "Tente de novo ou use a opção 2.")))
+            self.cmd.put(("login_result", (False, "A janela de login foi fechada sem concluir. Tente novamente.")))
             return
         self._finish_login(token)
 
     def _finish_login(self, text: str) -> None:
         token = tw.extract_token(text)
         if not token:
-            self.cmd.put(("login_result", (False, "Não encontrei o token. Cole o endereço completo, "
-                                                  "que contém '#access_token='.")))
+            self.cmd.put(("login_result", (False, "A janela não retornou uma autorização válida. Tente novamente.")))
             return
         try:
             info = tw.validate_token(token)
@@ -226,11 +196,10 @@ class App:
             self.cmd.put(("login_result", (False, f"Sem conexão com a Twitch: {exc}")))
             return
         if not info:
-            self.cmd.put(("login_result", (False, "Token inválido ou expirado. Tente de novo.")))
+            self.cmd.put(("login_result", (False, "A Twitch recusou a autorização. Tente novamente.")))
             return
         if info.get("client_id") != tw.CLIENT_ID:
-            self.cmd.put(("login_result", (False, "Esse token é de outro aplicativo. Use o link de "
-                                                  "login gerado por este programa.")))
+            self.cmd.put(("login_result", (False, "A autorização não corresponde a este app. Tente novamente.")))
             return
         uid, login = str(info["user_id"]), info["login"]
         existing = self.config.get_account(uid)
@@ -269,9 +238,7 @@ class App:
             parts = []
             for s in snaps:
                 if s["channel"]:
-                    d = s["drop"]
-                    prog = f" {d['cur']}/{d['req']}m" if d and d.get("req") else ""
-                    parts.append(f"{s['login']}: {s['channel']}{prog}")
+                    parts.append(f"{s['login']}: {s['channel']}")
                 else:
                     parts.append(f"{s['login']}: ocioso")
             title = APP_TITLE + ("\n" + "\n".join(parts) if parts else "")

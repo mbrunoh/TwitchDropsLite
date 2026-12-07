@@ -1,8 +1,4 @@
-"""Comunicação com a Twitch: login (device code), GQL, stream HLS, drops e pontos.
-
-Usa o client do app Android da Twitch: é o que permite progresso de drops
-sem precisar de "integrity token" (a API pública/Helix não dá drops).
-"""
+"""Comunicação com a Twitch: login, stream HLS e bônus de pontos do canal."""
 from __future__ import annotations
 
 import base64
@@ -29,18 +25,17 @@ USER_AGENT = (
 GQL_URL = "https://gql.twitch.tv/gql"
 TIMEOUT = 15
 
+LOGIN_URL = (
+    f"https://www.twitch.tv/login?client_id={CLIENT_ID}&redirect_params=client_id%3D{CLIENT_ID}"
+    "%26redirect_uri%3Dhttps%253A%252F%252Fwww.twitch.tv%252F%26response_type%3Dtoken"
+)
+
 # nome lógico -> (operationName, sha256). Pode ser sobrescrito em config.json ("gql_hashes").
 DEFAULT_OPS: dict[str, tuple[str, str]] = {
     "StreamInfo": ("VideoPlayerStreamInfoOverlayChannel",
                    "198492e0857f6aedead9665c81c5a06d67b25b58034649687124083ff288597d"),
     "PlaybackAccessToken": ("PlaybackAccessToken",
                             "ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9"),
-    "CurrentDrop": ("DropCurrentSessionContext",
-                    "4d06b702d25d652afb9ef835d2a550031f1cf762b193523a92166f40ea3d142b"),
-    "Inventory": ("Inventory",
-                  "8337eb8541b314040b0edde0c09c5c7a2783ba1960aa9edfbf3bac16d0fec404"),
-    "ClaimDrop": ("DropsPage_ClaimDropRewards",
-                  "a455deea71bdc9015b78eb49f4acfbce8baa7ccbedd28e549bb025bd0f751930"),
     "ChannelPointsContext": ("ChannelPointsContext",
                              "374314de591e69925fce3ddc2bcf085796f56ebb8cad67a0daa3165c03adc345"),
     "ClaimCommunityPoints": ("ClaimCommunityPoints",
@@ -89,18 +84,8 @@ def new_device_id() -> str:
     return secrets.token_hex(16)
 
 
-# --------------------------------------------------------------------------- #
-# Login pelo navegador: você loga na Twitch e cola o endereço final no app.
-# (o client Android só aceita o redirecionamento para https://www.twitch.tv/)
-# --------------------------------------------------------------------------- #
-LOGIN_URL = (
-    f"https://www.twitch.tv/login?client_id={CLIENT_ID}&redirect_params=client_id%3D{CLIENT_ID}"
-    "%26redirect_uri%3Dhttps%253A%252F%252Fwww.twitch.tv%252F%26response_type%3Dtoken"
-)
-
-
 def extract_token(text: str) -> str | None:
-    """Aceita o endereço completo (https://www.twitch.tv/#access_token=...) ou só o token."""
+    """Aceita o fragmento retornado pelo OAuth ou só o token."""
     text = (text or "").strip()
     m = re.search(r"access_token=([A-Za-z0-9]+)", text)
     if m:
@@ -276,23 +261,6 @@ class TwitchClient:
                 result[login] = self._parse_stream(login, ((item or {}).get("data") or {}).get("user"))
         return result
 
-    def team_members(self, team: str) -> list[str]:
-        """Logins dos membros de um time da Twitch (ex.: o time oficial do RubinOT)."""
-        q = ('query($name:String!,$after:Cursor){team(name:$name){members(first:100,after:$after)'
-             '{edges{cursor node{login}} pageInfo{hasNextPage}}}}')
-        out: list[str] = []
-        after = None
-        for _ in range(10):
-            resp = self.gql({"query": q, "variables": {"name": team, "after": after}})
-            team_data = ((resp.get("data") or {}).get("team")) or {}
-            members = team_data.get("members") or {}
-            edges = members.get("edges") or []
-            out += [e["node"]["login"].lower() for e in edges if e.get("node")]
-            if not (members.get("pageInfo") or {}).get("hasNextPage") or not edges:
-                break
-            after = edges[-1].get("cursor")
-        return out
-
     # ---------------- "Assistir" ----------------
     def lowest_playlist(self, login: str, video_only: bool = False) -> str | None:
         """URL da playlist HLS de menor qualidade (ou None se offline)."""
@@ -416,63 +384,12 @@ class TwitchClient:
         except requests.RequestException:
             return False
 
-    # ---------------- Drops ----------------
-    def current_drop(self, channel_id: str) -> dict | None:
-        resp = self.gql(self.op("CurrentDrop", {"channelID": str(channel_id), "channelLogin": ""}))
-        cur = (((resp.get("data") or {}).get("currentUser") or {}).get("dropCurrentSession"))
-        if not cur:
-            return None
-        return {
-            "drop_id": cur.get("dropID"),
-            "channel_id": str((cur.get("channel") or {}).get("id") or ""),
-            "game": ((cur.get("game") or {}).get("displayName") or (cur.get("game") or {}).get("name") or ""),
-            "cur": int(cur.get("currentMinutesWatched") or 0),
-            "req": int(cur.get("requiredMinutesWatched") or 0),
-        }
-
-    def inventory(self) -> list[dict]:
-        resp = self.gql(self.op("Inventory", {"fetchRewardCampaigns": False}))
-        inv = (((resp.get("data") or {}).get("currentUser") or {}).get("inventory")) or {}
-        campaigns = []
-        for c in inv.get("dropCampaignsInProgress") or []:
-            game = c.get("game") or {}
-            drops = []
-            for d in c.get("timeBasedDrops") or []:
-                me = d.get("self") or {}
-                rewards = ", ".join(
-                    ((e.get("benefit") or {}).get("name") or "") for e in (d.get("benefitEdges") or [])
-                ).strip(", ")
-                req = int(d.get("requiredMinutesWatched") or 0)
-                claimed = bool(me.get("isClaimed"))
-                drops.append({
-                    "id": d.get("id"),
-                    "name": rewards or d.get("name") or "Drop",
-                    "cur": req if claimed else int(me.get("currentMinutesWatched") or 0),
-                    "req": req,
-                    "claimed": claimed,
-                    "instance_id": me.get("dropInstanceID"),
-                })
-            campaigns.append({
-                "id": c.get("id"),
-                "name": c.get("name") or "",
-                "game": game.get("displayName") or game.get("name") or "",
-                "drops": drops,
-            })
-        return campaigns
-
-    def claim_drop(self, instance_id: str) -> bool:
-        resp = self.gql(self.op("ClaimDrop", {"input": {"dropInstanceID": instance_id}}))
-        res = (resp.get("data") or {}).get("claimDropRewards")
-        if not res:
-            return False
-        return res.get("status") in ("ELIGIBLE_FOR_ALL", "DROP_INSTANCE_ALREADY_CLAIMED", None)
-
     # ---------------- Pontos do canal ----------------
     def points_context(self, login: str) -> dict:
         resp = self.gql(self.op("ChannelPointsContext", {"channelLogin": login}))
         cp = find_key(resp.get("data"), "communityPoints") or {}
         claim = cp.get("availableClaim") or {}
-        return {"balance": cp.get("balance"), "claim_id": claim.get("id")}
+        return {"claim_id": claim.get("id")}
 
     def claim_points(self, channel_id: str, claim_id: str) -> bool:
         resp = self.gql(self.op("ClaimCommunityPoints",

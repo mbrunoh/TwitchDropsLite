@@ -1,9 +1,4 @@
-"""Janela de login (processo separado, só existe durante o login).
-
-Abre a página de login da Twitch numa janela leve (WebView2 do próprio Windows),
-espera o redirecionamento para https://www.twitch.tv/#access_token=... e grava o token
-num arquivo temporário indicado pelo processo principal.
-"""
+"""Janela de login em processo separado."""
 from __future__ import annotations
 
 import os
@@ -13,9 +8,9 @@ from twitch_api import LOGIN_URL, extract_token
 
 
 def run_login(out_path: str) -> None:
-    import webview  # pywebview
+    import webview
 
-    win = webview.create_window("Login na Twitch — Twitch Drops Lite", LOGIN_URL,
+    win = webview.create_window("Login na Twitch — RubinOT Live Coins", LOGIN_URL,
                                 width=520, height=780)
 
     def watcher():
@@ -41,6 +36,5 @@ def run_login(out_path: str) -> None:
                     pass
                 os._exit(0)
 
-    # private_mode: cada login começa limpo (permite adicionar contas diferentes)
     webview.start(watcher, private_mode=True)
     os._exit(0)

@@ -1,13 +1,13 @@
-# Twitch Drops Lite
+# RubinOT Live Coins
 
 Programa leve para Windows que "assiste" lives da Twitch em segundo plano para
-ganhar **drops** e **pontos de canal**, sem precisar deixar o Chrome/Brave aberto.
+acumular **Live Coins do RubinOT**, sem precisar deixar o navegador aberto.
 
 - Fica no ícone da bandeja (perto do relógio), consumindo bem menos memória que um navegador.
 - Você define uma lista de canais **em ordem de prioridade**; ele assiste
   **1 canal por conta**: o primeiro da lista que estiver online.
 - Se um canal de prioridade maior entrar ao vivo, ele troca na hora.
-- Resgata os drops e o baú de pontos sozinho.
+- Mantém a visualização das lives e pode resgatar automaticamente o baú de pontos do canal.
 - Aceita **várias contas** (cada uma assiste por conta própria).
 - Inicia junto com o Windows (pode desligar nas Configurações).
 
@@ -16,8 +16,8 @@ ganhar **drops** e **pontos de canal**, sem precisar deixar o Chrome/Brave abert
 O app foi ajustado para o sistema de **Live Coins do RubinOT**:
 - Entra no **chat** do canal assistido (só leitura, nunca envia mensagens) e envia os eventos
   de "minuto assistido" da Twitch, além de manter a visualização leve.
-- Por padrão só assiste lives com **`!rubinot` no título** (regra do RubinOT para contar).
-  Dá para mudar ou apagar esse filtro em Configurações.
+- Só considera lives **online**, categorizadas como **Tibia** na Twitch e com **`!rubinot` no título**.
+  Configurações permite adicionar outro termo obrigatório ao título, mas não remove esses requisitos.
 - Requisitos do próprio RubinOT, que o app **não** consegue fazer por você:
   - **personagem online no jogo** enquanto assiste;
   - a Twitch **vinculada** à conta do RubinOT (Manage Account no site ou janela da Live Store).
@@ -26,13 +26,10 @@ O app foi ajustado para o sistema de **Live Coins do RubinOT**:
 **Canais com bônus (2x/3x):**
 - **⚡ Boost manual:** em *Canais*, clique no ⚡ do canal que está com bônus na Live Store do jogo.
   Ele vira prioridade máxima por 3 h (ajustável em Configurações). Clique de novo para tirar.
+- **Palavras-chave:** configure termos em *Configurações* para priorizar canais cujo título os contenha.
 - **2x/3x no título:** se o título da live tiver "2x", "x2", "3x", "dobro", "boost"..., o canal
   passa na frente sozinho e aparece com o selo "POSSÍVEL 2X". Não é confirmado pelo jogo.
-- Ordem de escolha: ⚡ manual → 3x no título → 2x no título → ordem normal da lista.
-
-**Quais lives participam:** o time oficial do RubinOT na Twitch (<https://www.twitch.tv/team/rubinot>)
-reúne os streamers parceiros. Em *Canais*, o botão **Importar time RubinOT** adiciona todos ao fim
-da sua lista. Só contam as lives que estiverem com `!rubinot` no título.
+- Ordem de escolha: ⚡ manual → palavra-chave → 3x no título → 2x no título → ordem normal da lista.
 
 Se depois de uns 15 min com o personagem online as Live Coins não subirem, mude o
 **Modo de visualização** para **Reserva (baixa 160p)** em Configurações e teste de novo.
@@ -44,8 +41,8 @@ Se depois de uns 15 min com o personagem online as Live Coins não subirem, mude
 1. Instale o **Python 3.12** em <https://www.python.org/downloads/>.
    Na instalação, marque **"Add python.exe to PATH"**.
 2. Dê dois cliques em **`build.bat`**.
-3. Depois de 1–3 minutos, abre a pasta `dist` com o **`TwitchDropsLite.exe`**.
-4. Mova o .exe para onde quiser (ex.: `C:\Programas\TwitchDropsLite\`) e abra.
+3. Depois de 1–3 minutos, abre a pasta `dist` com o **`RubinOTLiveCoins.exe`**.
+4. Mova o .exe para onde quiser e abra.
 
 > O Windows SmartScreen ou o antivírus podem desconfiar do .exe na primeira vez
 > (todo programa novo e sem assinatura digital passa por isso). No SmartScreen, clique em
@@ -53,35 +50,25 @@ Se depois de uns 15 min com o personagem online as Live Coins não subirem, mude
 
 ## 2. Usar
 
-1. **Contas** → *Adicionar conta* → *Entrar com a Twitch*. Uma janelinha de login
-   da Twitch abre; entre normalmente (com 2FA, se tiver). Ela fecha sozinha.
-   - Se a janelinha não funcionar, use a **Opção 2**: abra o link no seu navegador,
-     faça login e cole o endereço da página em que você cair
-     (`https://www.twitch.tv/#access_token=...`).
+1. **Contas** → *Adicionar conta* → *Entrar com a Twitch*. Uma janela separada de login
+   será aberta; entre e autorize para conectar a conta automaticamente.
 2. **Canais** → digite o nome do canal (ou cole o link) → *Adicionar*.
-   Arraste pelo ⋮⋮ ou use ↑/↓ para definir a prioridade. O 1º da lista é o mais importante.
+   Só lives em Tibia com `!rubinot` no título entram na fila. Arraste pelo ⋮⋮ ou use ↑/↓
+   para definir a prioridade entre os canais elegíveis.
 3. Pronto. Feche a janela: o programa continua na bandeja.
    Clique com o botão direito no ícone para **Abrir**, **Pausar** ou **Sair**.
 
 Ícone **colorido** = assistindo. Ícone **cinza** = pausado ou nenhum canal online.
 
-## 3. Como funciona (drops oficiais da Twitch)
-
-Essa parte só vale para drops **oficiais** da Twitch e fica desligada por padrão. Para ligar:
-Configurações → "Usar o progresso do drop oficial...".
+## 3. Modos de visualização
 
 | Modo | O que faz | Consumo |
 |---|---|---|
-| **Leve** (padrão) | Avisa a Twitch que está assistindo (requisições minúsculas a cada 20s). **Nenhum vídeo é baixado.** | Quase zero de CPU e rede |
-| **Reserva** | Se o drop não avançar por 12 min, passa a baixar a menor qualidade da live (160p) e descarta os dados. | ~100 MB/hora de internet |
-| **Pular** | Se mesmo assim não avançar por 30 min (o canal ficou sem drops ou você já pegou todos), o canal é pulado por 4h e o próximo da lista é assistido. | — |
+| **Leve** (padrão) | Mantém a visualização com requisições leves. **Nenhum vídeo é baixado.** | Quase zero de CPU e rede |
+| **Reserva** | Baixa a menor qualidade da live (160p) e descarta os dados. | ~100 MB/hora de internet |
 
-Esses tempos podem ser alterados em **Configurações**. Na aba **Status**, o botão
-*Pular este canal* pula o canal na hora; *Limpar pulos* (aba Canais) desfaz.
-
-Importante: a Twitch só dá progresso de drop em canais/jogos de uma campanha ativa e,
-em alguns jogos, só depois de **vincular a conta do jogo** em
-<https://www.twitch.tv/drops/campaigns>. Isso continua sendo com você.
+O bloco de Live Coins é atualizado a cada segundo e estima 10 moedas a cada 5 minutos assistidos.
+O botão *Pular canal* pula a live atual; *Limpar pulos* (aba Canais) desfaz.
 
 ## 4. Onde ficam os dados
 
@@ -96,16 +83,14 @@ o .exe e a pasta acima.
 ## 5. Problemas comuns
 
 - **"Sessão expirada"**: em *Contas*, clique em *Adicionar conta* e entre de novo com a mesma conta.
-- **Drop não avança**: confira se a campanha está ativa, se o canal está participando e
-  se a conta do jogo está vinculada. O log mostra quando entra em modo reserva e quando pula.
 - **"PersistedQueryNotFound / hash desatualizado" no log**: a Twitch mudou um identificador
   interno. Os hashes podem ser sobrescritos sem recompilar, no `config.json`:
   ```json
   "gql_hashes": { "Inventory": "novo_hash_de_64_caracteres" }
   ```
-  Nomes possíveis: `StreamInfo`, `PlaybackAccessToken`, `CurrentDrop`, `Inventory`,
-  `ClaimDrop`, `ChannelPointsContext`, `ClaimCommunityPoints`. Os hashes atualizados costumam
-  aparecer no `constants.py` do projeto open-source *TwitchDropsMiner* (DevilXD).
+  Nomes possíveis: `StreamInfo`, `PlaybackAccessToken`, `ChannelPointsContext`,
+  `ClaimCommunityPoints`. Os hashes atualizados podem ser informados no arquivo
+  `config.json` sem recompilar.
 - **Abrir de novo com ele já rodando**: só traz a janela existente para a frente
   (nunca roda duas cópias).
 
@@ -120,10 +105,10 @@ e é seu. O programa não envia mensagens no chat nem interage com ninguém.
 ```
 src/main.py          ponto de entrada, bandeja, instância única, contas
 src/gui.py           interface (customtkinter, tema escuro)
-src/miner.py         lógica por conta: prioridade, troca, modos, resgates
-src/twitch_api.py    login, GQL, HLS, minuto assistido, drops, pontos
+src/miner.py         lógica por conta: prioridade, troca, modos, Live Coins
+src/twitch_api.py    login, GQL, HLS, minuto assistido e pontos do canal
 src/chat.py          presença no chat (somente leitura)
-src/login_window.py  janelinha de login (WebView2 do Windows)
+src/login_window.py  janela separada de login da Twitch
 src/config.py        config.json + criptografia DPAPI
 src/autostart.py     iniciar com o Windows
 src/icon.py          ícone desenhado em código

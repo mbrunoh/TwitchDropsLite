@@ -1,4 +1,4 @@
-"""Configuração persistente do Twitch Drops Lite.
+"""Configuração persistente do RubinOT Live Coins.
 
 Tudo fica em %APPDATA%\\TwitchDropsLite\\config.json.
 Os tokens das contas são criptografados com o DPAPI do Windows
@@ -14,24 +14,22 @@ import sys
 import threading
 
 APP_NAME = "TwitchDropsLite"
-APP_TITLE = "Twitch Drops Lite"
+APP_TITLE = "RubinOT Live Coins"
 APP_VERSION = "1.3.0"
+REQUIRED_TITLE = "!rubinot"
 
 DEFAULT_SETTINGS = {
     "autostart": True,             # iniciar junto com o Windows
-    "auto_claim_drops": True,      # resgatar drops automaticamente
     "auto_claim_points": True,     # resgatar o baú de pontos do canal
-    "fallback_after_min": 12,      # minutos sem progresso -> ativa modo reserva (baixa o stream em 160p)
-    "skip_after_min": 30,          # minutos sem progresso -> pula o canal
     "skip_hours": 4,               # por quantas horas o canal fica pulado
     "check_online_sec": 60,        # intervalo de checagem de canais online
     "join_chat": True,             # entrar no chat do canal (somente leitura) — usado por sistemas como o RubinOT
-    "title_filter": "!rubinot",    # só assiste canais com este texto no título (vazio = qualquer título)
+    "title_filter": "",            # filtro extra opcional para o título
     "watch_mode": "leve",          # "leve" (sem baixar vídeo) ou "reserva" (baixa 160p e descarta)
-    "stall_skip": False,
     "hide_tip": False,             # esconder o lembrete do painel
     "title_boost": True,           # priorizar lives com 2x/3x no título
-    "boost_hours": 3,              # duração do boost marcado manualmente           # usar progresso de drops OFICIAIS da Twitch p/ ativar reserva e pular canal
+    "boost_keywords": "",          # palavras no título que priorizam o canal
+    "boost_hours": 3,              # duração do boost marcado manualmente
 }
 
 
@@ -138,7 +136,19 @@ class Config:
                     self.data[key] = loaded[key]
             settings = dict(DEFAULT_SETTINGS)
             settings.update(loaded.get("settings", {}))
+            migrated = False
+            for key in ("auto_claim_drops", "fallback_after_min", "skip_after_min", "stall_skip"):
+                if key in settings:
+                    del settings[key]
+                    migrated = True
             self.data["settings"] = settings
+            old_hashes = {"CurrentDrop", "Inventory", "ClaimDrop"}
+            hashes = self.data["gql_hashes"]
+            clean_hashes = {key: value for key, value in hashes.items() if key not in old_hashes}
+            migrated = migrated or clean_hashes != hashes
+            self.data["gql_hashes"] = clean_hashes
+            if migrated:
+                self.save()
 
     def save(self) -> None:
         with self._lock:

@@ -1,10 +1,10 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Build - Twitch Drops Lite
+title Build - RubinOT Live Coins
 
 echo ==================================================
-echo   Twitch Drops Lite - gerando o executavel (.exe)
+echo   RubinOT Live Coins - gerando o executavel (.exe)
 echo ==================================================
 echo.
 
@@ -40,17 +40,7 @@ set "VPY=.venv\Scripts\python.exe"
 echo.
 echo Instalando dependencias...
 "%VPY%" -m pip install --upgrade pip >nul
-"%VPY%" -m pip install "requests>=2.31" "pystray>=0.19.5" "Pillow>=10.0" "websocket-client>=1.6" "customtkinter>=5.2" "pyinstaller>=6.0" || goto :erro
-"%VPY%" -m pip install "pywebview>=5.0"
-if errorlevel 1 (
-    echo.
-    echo [AVISO] Nao consegui instalar o pywebview. O app funciona mesmo assim,
-    echo         mas o login sera so pela "Opcao 2", colando o endereco do navegador.
-    set "WEBVIEW="
-) else (
-    set "WEBVIEW=--collect-all webview"
-)
-
+"%VPY%" -m pip install "requests>=2.31" "pystray>=0.19.5" "Pillow>=10.0" "websocket-client>=1.6" "customtkinter>=5.2" "pywebview>=5.0" "pyinstaller>=6.0" || goto :erro
 echo.
 echo Gerando icone...
 if not exist assets mkdir assets
@@ -59,19 +49,19 @@ if not exist assets mkdir assets
 echo.
 echo Empacotando com PyInstaller (pode levar 1-2 minutos)...
 "%VPY%" -m PyInstaller --noconfirm --clean --onefile --windowed ^
-    --name TwitchDropsLite ^
+    --name RubinOTLiveCoins ^
     --icon assets\icon.ico ^
     --paths src ^
     --hidden-import pystray._win32 ^
     --collect-data customtkinter ^
-    %WEBVIEW% ^
+    --collect-all webview ^
     src\main.py || goto :erro
 
 echo.
 echo ==================================================
-echo   PRONTO!  Executavel em:  dist\TwitchDropsLite.exe
+echo   PRONTO!  Executavel em:  dist\RubinOTLiveCoins.exe
 echo ==================================================
-echo Voce pode mover o .exe para onde quiser (ex.: C:\Programas\TwitchDropsLite\).
+echo Voce pode mover o .exe para onde quiser (ex.: C:\Programas\RubinOTLiveCoins\).
 echo Se mover depois de configurar o "iniciar com o Windows", abra o .exe uma vez
 echo no novo lugar para atualizar o atalho de inicializacao.
 echo.

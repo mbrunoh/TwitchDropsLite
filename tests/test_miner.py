@@ -1,4 +1,5 @@
 """Testes da lógica do minerador com uma Twitch falsa (rode: python -m pytest tests)."""
+import json
 import os
 import sys
 import tempfile
@@ -46,18 +47,15 @@ class FakeClient:
     def __init__(self, token, device_id, user_id, hashes):
         self.token = token
         self.live = {"a": False, "b": True, "c": True}
-        self.progress = {"b": 0, "c": 0}
-        self.progress_moves = True
+        self.games = {"a": "Tibia", "b": "Tibia", "c": "Tibia"}
         self.watch_calls = []
-        self.claimed = []
         self.points_claims = []
-        self.inv = []
         self.titles = {}
         self.spade = []
 
     def streams(self, logins):
         return {c: {"login": c, "exists": True, "live": self.live.get(c, False), "id": f"id_{c}",
-                    "display": c.upper(), "game": "Jogo", "broadcast_id": "1",
+                    "display": c.upper(), "game": self.games.get(c, ""), "broadcast_id": "1",
                     "title": self.titles.get(c, "live !RubinOT")} for c in logins}
 
     def minute_watched(self, info):
@@ -68,24 +66,10 @@ class FakeClient:
         self.watch_calls.append((sess["login"], full))
         if not self.live.get(sess["login"]):
             return "offline"
-        if self.progress_moves:
-            self.progress[sess["login"]] = self.progress.get(sess["login"], 0) + 1
         return "ok"
 
-    def current_drop(self, cid):
-        login = cid.replace("id_", "")
-        return {"drop_id": "d1", "channel_id": cid, "game": "Jogo",
-                "cur": self.progress.get(login, 0) // 3, "req": 60}
-
-    def inventory(self):
-        return self.inv
-
-    def claim_drop(self, inst):
-        self.claimed.append(inst)
-        return True
-
     def points_context(self, login):
-        return {"balance": 100, "claim_id": "bau1"}
+        return {"claim_id": "bau1"}
 
     def claim_points(self, cid, claim_id):
         self.points_claims.append((cid, claim_id))
@@ -137,36 +121,49 @@ def test_offline_moves_to_next():
     assert m.current == "c"
 
 
-def test_fallback_then_skip():
+def test_tibia_category_and_rubinot_title_are_required():
     m, clock, h, cfg = make(["b", "c"])
-    cfg.update_settings(stall_skip=True)
+    m.step()
+    clock.t += 1
+    client = h["c"]
+    client.games["b"] = "Just Chatting"
+    m.poke()
+    run_for(m, clock, 3)
+    assert m.current == "c"
+
+    client.games["b"] = "Tibia"
+    client.titles["b"] = "live without tag"
+    cfg.update_settings(title_filter="")
+    m.poke()
+    run_for(m, clock, 2)
+    assert m.current == "c"
+
+    client.titles["b"] = "live !rubinot"
+    m.poke()
+    run_for(m, clock, 2)
+    assert m.current == "b"
+
+
+def test_no_automatic_fallback_or_skip():
+    m, clock, h, cfg = make(["b", "c"])
     run_for(m, clock, 3)
     h["c"].progress_moves = False
-    run_for(m, clock, 13 * 60)
-    assert m.sess["mode"] == "reserva"
-    assert h["c"].watch_calls[-1] == ("b", True)
-    run_for(m, clock, 18 * 60)
-    assert "b" in m.skipped and m.current == "c"
+    run_for(m, clock, 60 * 60)
+    assert m.sess["mode"] == "leve"
+    assert not m.skipped and m.current == "b"
 
 
 def test_progress_keeps_light_mode():
     m, clock, h, _ = make(["b"])
     run_for(m, clock, 40 * 60)
     assert m.current == "b" and m.sess["mode"] == "leve"
-    assert m.sess["drop"]["cur"] > 0
+    assert m.snapshot()["watched_sec"] >= 39 * 60
 
 
-def test_claims():
+def test_claim_points_automatically():
     m, clock, h, _ = make(["b"])
-    run_for(m, clock, 3)
-    h["c"].inv = [{"id": "camp", "name": "C", "game": "Jogo", "drops": [
-        {"id": "d1", "name": "Skin", "cur": 60, "req": 60, "claimed": False, "instance_id": None},
-        {"id": "d2", "name": "Outra", "cur": 10, "req": 60, "claimed": False, "instance_id": None},
-    ]}]
-    run_for(m, clock, 310)
-    assert h["c"].claimed == ["42#camp#d1"]
-    assert m.drops_claimed == 1
-    assert h["c"].points_claims and m.bonus_claimed >= 1
+    run_for(m, clock, 15)
+    assert h["c"].points_claims
 
 
 def test_paused_does_not_watch():
@@ -194,13 +191,22 @@ https://x/audio_only.m3u8
     assert tw.pick_lowest_variant(master, "https://x/", video_only=True) == "https://x/160p30.m3u8"
 
 
-def test_no_skip_without_stall_option():
-    m, clock, h, _ = make(["b", "c"])
-    run_for(m, clock, 3)
-    h["c"].progress_moves = False
-    run_for(m, clock, 60 * 60)
-    assert m.current == "b" and m.sess["mode"] == "leve" and not m.skipped
-    assert m.sess["watched"] >= 59 * 60
+def test_live_coin_block_timer_updates_each_second_and_pauses():
+    m, clock, _, _ = make(["b"])
+    run_for(m, clock, 1)
+    first = m.snapshot()["watched_sec"]
+    clock.t += 1
+    assert m.snapshot()["watched_sec"] == first + 1
+
+    m.paused.set()
+    paused = m.snapshot()["watched_sec"]
+    clock.t += 30
+    assert m.snapshot()["watched_sec"] == paused
+    m.commit_watch_time()
+    m.paused.clear()
+    m.commit_watch_time()
+    clock.t += 1
+    assert m.snapshot()["watched_sec"] == paused + 1
 
 
 def test_title_filter_and_chat_and_spade():
@@ -216,6 +222,7 @@ def test_title_filter_and_chat_and_spade():
     run_for(m, clock, 2)
     assert m.chat.channel is None
     cfg.update_settings(title_filter="")
+    h["c"].titles["b"] = "live !rubinot"
     m.paused.clear()
     m.poke()
     run_for(m, clock, 2)
@@ -252,6 +259,12 @@ def test_boost_priority():
     m.poke()
     run_for(m, clock, 2)
     assert m.current == "b"
+    cfg.update_settings(boost_keywords="rubin bonus")
+    h["c"].titles["c"] = "!rubinot Live RUBIN bonus hoje"
+    m.poke()
+    run_for(m, clock, 2)
+    assert m.current == "c"
+    cfg.update_settings(boost_keywords="")
     import time as _t
     cfg.set_boost("c", _t.time() + 3600)  # boost manual
     m.poke()
@@ -261,3 +274,41 @@ def test_boost_priority():
     m.poke()
     run_for(m, clock, 2)
     assert m.current == "b"
+
+
+def test_keyword_boost_parsing():
+    assert minermod.keyword_boost("Live BONUS hoje", "boost; bonus, rubin")
+    assert not minermod.keyword_boost("Live sem palavra", "boost; bonus, rubin")
+
+
+def test_legacy_drop_settings_and_hashes_are_removed():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "config.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({
+                "settings": {
+                    "auto_claim_drops": True,
+                    "fallback_after_min": 12,
+                    "skip_after_min": 30,
+                    "stall_skip": True,
+                },
+                "gql_hashes": {
+                    "CurrentDrop": "old",
+                    "Inventory": "old",
+                    "ClaimDrop": "old",
+                    "StreamInfo": "keep",
+                },
+            }, fh)
+
+        config = cfgmod.Config(path)
+        settings = config.settings
+        assert not {"auto_claim_drops", "fallback_after_min", "skip_after_min", "stall_skip"} & settings.keys()
+        assert config.gql_hashes == {"StreamInfo": "keep"}
+        with open(path, encoding="utf-8") as fh:
+            saved = json.load(fh)
+        assert not {"auto_claim_drops", "fallback_after_min", "skip_after_min", "stall_skip"} & saved["settings"].keys()
+
+
+def test_extract_token_from_browser_url():
+    token = "a" * 30
+    assert tw.extract_token(f"https://www.twitch.tv/#access_token={token}&scope=") == token
